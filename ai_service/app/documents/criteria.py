@@ -48,6 +48,13 @@ class DetailedExtract(ContractModel):
 FORMATS = {'extended': r'расширенн', 'news': r'информационн', 'thematic': r'рубри[кч]|интервью'}
 MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь']
 DURATION = re.compile(r'(\d+)\s*(?:минут\w*|мин\.?)(?:\s*(\d+)\s*(?:секунд\w*|сек\.?))?', re.I)
+TOPICS = {'Экономика': r'экономик', 'Социальная сфера': r'социальн\w* сфер',
+          'Инфраструктура': r'инфраструктур', 'Инвестиции': r'инвестиционн',
+          'Инновации': r'инновационн', 'Демография': r'демограф',
+          'Государственные программы': r'государственн\w* программ',
+          'Национальные проекты': r'национальн\w* проект', 'Образование': r'образовани',
+          'Здравоохранение': r'здравоохранени', 'Культура': r'культур', 'Спорт': r'спорт',
+          'Экология': r'экологи', 'ЖКХ': r'\bжкх\b', 'Транспорт': r'транспорт'}
 
 
 def reference(doc, block) -> Reference:
@@ -73,6 +80,11 @@ def local_facts(documents: list[ReadDocument]) -> list[Fact]:
                 if len(years) == 1:
                     add('year', int(next(iter(years))))
             if doc.kind != 'regulation':
+                # Normalize only topics explicitly listed in project goals/content.
+                if doc.kind == 'project' and re.search(r'освещение вопросов|цели проекта|компетенции населения|информирование граждан', lower):
+                    topics = [name for name, pattern in TOPICS.items() if re.search(pattern, lower)]
+                    if topics:
+                        add('topics', topics)
                 count = re.search(r'(?:общее количество материалов\D{0,80}|объем оригинальных материалов.{0,100}?общее количество материалов\s*)(?:не менее\s*)?(\d+)', lower)
                 if count:
                     add('material_count', int(count[1]))
@@ -92,6 +104,9 @@ def local_facts(documents: list[ReadDocument]) -> list[Fact]:
                     add('subsidy_amount', re.sub(r'\s', '', money[1]))
                 if 'не позднее' in lower and 'реализац' in lower:
                     add('deadline', text)
+                end = re.search(r'\bпо\s+(\d{1,2})\s+декабря\s+(20\d{2})\s+года', lower)
+                if end and 'график выхода' in lower:
+                    add('deadline', f'{end[2]}-12-{int(end[1]):02}')
                 if re.search(r'представл|предоставл', lower) and re.search(r'отчет|отчёт', lower):
                     add('reporting_requirements', [text])
             for kind, pattern in FORMATS.items():
@@ -193,6 +208,8 @@ def combine(facts: list[Fact], request: DocumentRequest, documents: list[ReadDoc
             else:
                 warnings.append(f'Конфликт {name}; значение оставлено неизвестным.')
     details = Details.model_validate(values)
+    if any(v is None for month in details.monthly_schedule.values() for v in month.values()):
+        warnings.append('Помесячный график содержит нечитаемые/неизвестные значения; они оставлены null и не восстановлены догадкой.')
     for field in ('region', 'year', 'material_count', 'total_duration_sec'):
         if getattr(details, field) is None:
             warnings.append(f'{field}: значение не найдено/не подтверждено.')

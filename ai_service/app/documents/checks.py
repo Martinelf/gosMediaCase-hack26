@@ -1,10 +1,8 @@
-from datetime import date
-from decimal import InvalidOperation
 import re
 from .reader import ReadDocument
 from .criteria import local_facts, numeric_grounded
 from ..schemas.contract import Check, CheckDocumentsRequest, Reference
-from ..rules.numeric import FinancialInput, FinancialRow, financial_checks, dec
+from ..rules.numeric import FinancialInput, FinancialRow, financial_checks
 
 
 def money(text: str) -> str | None:

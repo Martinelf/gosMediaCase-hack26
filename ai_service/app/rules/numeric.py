@@ -1,14 +1,17 @@
 """All numerical decisions use Decimal, never language-model arithmetic."""
 from collections import defaultdict
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Literal
-from pydantic import Field
+from pydantic import Field, model_validator
 from ..schemas.contract import Check, ContractModel
 
 
 def dec(value) -> Decimal:
-    result = Decimal(str(value))
+    try:
+        result = Decimal(str(value))
+    except InvalidOperation as exc:
+        raise ValueError('Ожидается десятичное число') from exc
     if not result.is_finite():
         raise ValueError('Число должно быть конечным')
     return result
@@ -99,6 +102,12 @@ class GroupRequest(ContractModel):
     scope_confirmed: bool = False
     finances: FinancialInput | None = None
 
+    @model_validator(mode='after')
+    def valid_period(self):
+        if self.period_start and self.period_end and self.period_start > self.period_end:
+            raise ValueError('Начало периода не может быть позже окончания.')
+        return self
+
 
 def group_checks(data: GroupRequest) -> list[Check]:
     checks = []
@@ -120,7 +129,7 @@ def group_checks(data: GroupRequest) -> list[Check]:
     duplicates = [paths for paths in groups.values() if len(paths) > 1]
     checks.append(Check(name='duplicates', status='violation' if duplicates else ('passed' if all(m.sha256 for m in data.materials) and data.materials else 'review'),
                         reason='Точные дубликаты: ' + '; '.join(', '.join(p) for p in duplicates) if duplicates else 'Совпадений известных SHA-256 не обнаружено.'))
-    complete = data.scope_confirmed and all(m.status != 'error' and m.duration_sec is not None for m in data.materials)
+    complete = data.scope_confirmed and all(m.status != 'error' and m.duration_sec is not None and m.sha256 for m in data.materials)
     # Identical uploaded files are not separate original materials.
     unique_count = len(data.materials) - sum(len(p) - 1 for p in duplicates)
     unique_materials, seen = [], set()

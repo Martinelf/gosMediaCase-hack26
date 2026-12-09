@@ -79,7 +79,7 @@ def test_processing_failure_cannot_be_passed_or_hidden_by_violation():
     assert overall([]) == 'review'
 
 
-@pytest.mark.parametrize('value', ['NaN','Infinity','-Infinity'])
+@pytest.mark.parametrize('value', ['NaN','Infinity','-Infinity','not-a-number'])
 def test_nonfinite_money_rejected(value):
     with pytest.raises(ValueError):
         financial_checks(FinancialInput(rows=[FinancialRow(label='A',amount=value)]))

@@ -1,5 +1,4 @@
 """GigaChat REST adapter: explicit cloud consent, TLS, token renewal, validated JSON."""
-from pathlib import Path
 import json
 import ssl
 import threading
@@ -52,7 +51,10 @@ class GigaChatClient:
                 return schema.model_validate(cached)
             except ValidationError:
                 pass
-        context = ssl.create_default_context(cafile=self.settings.gigachat_ca_bundle or None)
+        try:
+            context = ssl.create_default_context(cafile=self.settings.gigachat_ca_bundle or None)
+        except (OSError, ssl.SSLError) as exc:
+            raise ProcessingError('Не удалось загрузить доверенную цепочку сертификатов GIGACHAT_CA_BUNDLE.') from exc
         with httpx.Client(verify=context, timeout=self.settings.llm_timeout, trust_env=False) as client:
             for attempt in range(3):
                 try:

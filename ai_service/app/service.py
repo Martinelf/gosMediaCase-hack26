@@ -1,4 +1,3 @@
-from pathlib import Path
 from threading import RLock
 from .config import Settings
 from .schemas.contract import (AnalyzeRequest, AnalyzeResponse, Check, DocumentRequest, CheckDocumentsRequest,

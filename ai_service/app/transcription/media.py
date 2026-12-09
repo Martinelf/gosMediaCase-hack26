@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from importlib.metadata import version, PackageNotFoundError
+from importlib.metadata import version
 import json
 import math
 import threading
