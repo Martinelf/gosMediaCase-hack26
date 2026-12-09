@@ -1,0 +1,364 @@
+{
+  "contract_version": "1.0",
+  "endpoint": "/analyze-media",
+  "method": "POST",
+  "request": {
+    "$defs": {
+      "Criteria": {
+        "additionalProperties": false,
+        "properties": {
+          "region": {
+            "default": "",
+            "title": "Region",
+            "type": "string"
+          },
+          "year": {
+            "default": 2026,
+            "maximum": 2100,
+            "minimum": 2000,
+            "title": "Year",
+            "type": "integer"
+          },
+          "material_count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Material Count"
+          },
+          "total_duration_sec": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Total Duration Sec"
+          },
+          "min_duration_by_type": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "extended",
+                "news",
+                "thematic",
+                "other"
+              ]
+            },
+            "title": "Min Duration By Type",
+            "type": "object"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/$defs/Reference"
+            },
+            "title": "References",
+            "type": "array"
+          }
+        },
+        "title": "Criteria",
+        "type": "object"
+      },
+      "Reference": {
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "locator": {
+            "default": "",
+            "title": "Locator",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "Reference",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "contract_version": {
+        "const": "1.0",
+        "default": "1.0",
+        "title": "Contract Version",
+        "type": "string"
+      },
+      "file_path": {
+        "title": "File Path",
+        "type": "string"
+      },
+      "declared_type": {
+        "enum": [
+          "extended",
+          "news",
+          "thematic",
+          "other"
+        ],
+        "title": "Declared Type",
+        "type": "string"
+      },
+      "declared_title": {
+        "title": "Declared Title",
+        "type": "string"
+      },
+      "criteria": {
+        "$ref": "#/$defs/Criteria"
+      },
+      "min_duration_sec": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Min Duration Sec"
+      }
+    },
+    "required": [
+      "file_path",
+      "declared_type",
+      "declared_title",
+      "criteria"
+    ],
+    "title": "AnalyzeRequest",
+    "type": "object"
+  },
+  "response": {
+    "$defs": {
+      "Check": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "violation",
+              "review",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expected"
+          },
+          "actual": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Actual"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Timestamp"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Quote"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Reference"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "reason"
+        ],
+        "title": "Check",
+        "type": "object"
+      },
+      "Reference": {
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "locator": {
+            "default": "",
+            "title": "Locator",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "Reference",
+        "type": "object"
+      },
+      "Segment": {
+        "additionalProperties": false,
+        "properties": {
+          "start": {
+            "minimum": 0,
+            "title": "Start",
+            "type": "number"
+          },
+          "end": {
+            "minimum": 0,
+            "title": "End",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "text"
+        ],
+        "title": "Segment",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "contract_version": {
+        "const": "1.0",
+        "default": "1.0",
+        "title": "Contract Version",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "passed",
+          "violation",
+          "review",
+          "error"
+        ],
+        "title": "Status",
+        "type": "string"
+      },
+      "duration_sec": {
+        "minimum": 0,
+        "title": "Duration Sec",
+        "type": "number"
+      },
+      "topic": {
+        "title": "Topic",
+        "type": "string"
+      },
+      "summary": {
+        "title": "Summary",
+        "type": "string"
+      },
+      "transcript": {
+        "items": {
+          "$ref": "#/$defs/Segment"
+        },
+        "title": "Transcript",
+        "type": "array"
+      },
+      "checks": {
+        "items": {
+          "$ref": "#/$defs/Check"
+        },
+        "title": "Checks",
+        "type": "array"
+      }
+    },
+    "required": [
+      "status",
+      "duration_sec",
+      "topic",
+      "summary",
+      "transcript",
+      "checks"
+    ],
+    "title": "AnalyzeResponse",
+    "type": "object"
+  }
+}

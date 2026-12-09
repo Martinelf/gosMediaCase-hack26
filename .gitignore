@@ -1,0 +1,33 @@
+# Runtime / uploads
+storage/*
+!storage/.gitkeep
+*.db
+*.sqlite*
+*.db-*
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+coverage/
+*.log
+# Models and caches
+models/
+weights/
+*.pt
+*.pth
+*.onnx
+*.safetensors
+.cache/
+# Competition source material
+Конкурс/
+**/Конкурс/
+Доп материалы/
+tmp/
+

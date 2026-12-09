@@ -1,0 +1,217 @@
+{
+  "contract_version": "1.0",
+  "endpoint": "/extract-criteria",
+  "method": "POST",
+  "request": {
+    "$defs": {
+      "Document": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "regulation",
+              "agreement",
+              "project",
+              "report",
+              "financial"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "file_path": {
+            "description": "Relative POSIX path inside shared storage; never an absolute path",
+            "title": "File Path",
+            "type": "string"
+          },
+          "original_name": {
+            "title": "Original Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "file_path",
+          "original_name"
+        ],
+        "title": "Document",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "contract_version": {
+        "const": "1.0",
+        "default": "1.0",
+        "title": "Contract Version",
+        "type": "string"
+      },
+      "report_id": {
+        "title": "Report Id",
+        "type": "string"
+      },
+      "organization": {
+        "title": "Organization",
+        "type": "string"
+      },
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "month": {
+        "maximum": 12,
+        "minimum": 1,
+        "title": "Month",
+        "type": "integer"
+      },
+      "year": {
+        "maximum": 2100,
+        "minimum": 2000,
+        "title": "Year",
+        "type": "integer"
+      },
+      "documents": {
+        "items": {
+          "$ref": "#/$defs/Document"
+        },
+        "title": "Documents",
+        "type": "array"
+      }
+    },
+    "required": [
+      "report_id",
+      "organization",
+      "project",
+      "month",
+      "year",
+      "documents"
+    ],
+    "title": "DocumentRequest",
+    "type": "object"
+  },
+  "response": {
+    "$defs": {
+      "Criteria": {
+        "additionalProperties": false,
+        "properties": {
+          "region": {
+            "default": "",
+            "title": "Region",
+            "type": "string"
+          },
+          "year": {
+            "default": 2026,
+            "maximum": 2100,
+            "minimum": 2000,
+            "title": "Year",
+            "type": "integer"
+          },
+          "material_count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Material Count"
+          },
+          "total_duration_sec": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Total Duration Sec"
+          },
+          "min_duration_by_type": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "extended",
+                "news",
+                "thematic",
+                "other"
+              ]
+            },
+            "title": "Min Duration By Type",
+            "type": "object"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/$defs/Reference"
+            },
+            "title": "References",
+            "type": "array"
+          }
+        },
+        "title": "Criteria",
+        "type": "object"
+      },
+      "Reference": {
+        "additionalProperties": false,
+        "properties": {
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "locator": {
+            "default": "",
+            "title": "Locator",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "Reference",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "contract_version": {
+        "const": "1.0",
+        "default": "1.0",
+        "title": "Contract Version",
+        "type": "string"
+      },
+      "criteria": {
+        "$ref": "#/$defs/Criteria"
+      },
+      "warnings": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Warnings",
+        "type": "array"
+      }
+    },
+    "required": [
+      "criteria"
+    ],
+    "title": "ExtractResponse",
+    "type": "object"
+  }
+}

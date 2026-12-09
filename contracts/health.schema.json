@@ -1,0 +1,36 @@
+{
+  "contract_version": "1.0",
+  "endpoint": "/health",
+  "method": "GET",
+  "request": null,
+  "response": {
+    "additionalProperties": false,
+    "properties": {
+      "status": {
+        "const": "ok",
+        "default": "ok",
+        "title": "Status",
+        "type": "string"
+      },
+      "contract_version": {
+        "const": "1.0",
+        "default": "1.0",
+        "title": "Contract Version",
+        "type": "string"
+      },
+      "mode": {
+        "enum": [
+          "mock",
+          "real"
+        ],
+        "title": "Mode",
+        "type": "string"
+      }
+    },
+    "required": [
+      "mode"
+    ],
+    "title": "HealthResponse",
+    "type": "object"
+  }
+}
