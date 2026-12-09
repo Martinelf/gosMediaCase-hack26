@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, BadZipFile
+from xml.etree import ElementTree as ET
 import re
 from ..config import Settings
 from ..utils.files import ProcessingError, run_process
@@ -52,7 +53,11 @@ def read_document(path: Path, identifier: str, kind: str, settings: Settings) ->
             with ZipFile(path) as archive:
                 if sum(i.file_size for i in archive.infolist()) > 100 * 1024**2:
                     raise ProcessingError('Слишком большой распакованный DOCX.')
-            from docx import Document
+            try:
+                from docx import Document
+            except ImportError:
+                # OOXML fallback allows offline document extraction without pip.
+                return read_ooxml(path, result, settings)
             from docx.table import Table
             from docx.text.paragraph import Paragraph
             doc = Document(path)
@@ -69,10 +74,13 @@ def read_document(path: Path, identifier: str, kind: str, settings: Settings) ->
                     result.tables.append(rows)
                     for row_number, row in enumerate(rows, 1):
                         result.blocks.append(TextBlock(f'таблица {table_number}, строка {row_number}', ' | '.join(row)))
-        except (BadZipFile, KeyError, ValueError) as exc:
+        except (BadZipFile, KeyError, ValueError, ET.ParseError, OSError) as exc:
             raise ProcessingError('Не удалось прочитать DOCX.') from exc
     elif suffix == '.pdf':
-        import fitz
+        try:
+            import fitz
+        except ImportError as exc:
+            raise ProcessingError('Для PDF установите PyMuPDF из requirements.txt.') from exc
         try:
             with fitz.open(path) as doc:
                 if doc.needs_pass:
@@ -105,6 +113,37 @@ def read_document(path: Path, identifier: str, kind: str, settings: Settings) ->
         raise ProcessingError('Поддерживаются PDF, DOCX, DOC, TXT и CSV.')
     if len(result.text) > settings.max_document_chars:
         raise ProcessingError('Документ превышает допустимую длину; разделите его на части.')
+    if not result.blocks:
+        result.warnings.append('В документе нет читаемого текста; нужна ручная проверка.')
+    return result
+
+
+def read_ooxml(path: Path, result: ReadDocument, settings: Settings) -> ReadDocument:
+    ns = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+    with ZipFile(path) as archive:
+        xml = archive.read('word/document.xml')
+    if b'<!DOCTYPE' in xml or b'<!ENTITY' in xml:
+        raise ProcessingError('XML с DTD не поддерживается.')
+    body = ET.fromstring(xml).find(f'{ns}body')
+    if body is None:
+        raise ProcessingError('В DOCX отсутствует тело документа.')
+    pnum = tnum = 0
+    def text(node):
+        return normalize(' '.join(''.join(t.text or '' for t in p.iter(f'{ns}t')) for p in node.iter(f'{ns}p')))
+    for node in body:
+        if node.tag == f'{ns}p':
+            pnum += 1
+            value = text(node)
+            if value:
+                result.blocks.append(TextBlock(f'абзац {pnum}', value))
+        elif node.tag == f'{ns}tbl':
+            tnum += 1
+            rows = [[text(c) for c in r.findall(f'{ns}tc')] for r in node.findall(f'{ns}tr')]
+            result.tables.append(rows)
+            for number, row in enumerate(rows, 1):
+                result.blocks.append(TextBlock(f'таблица {tnum}, строка {number}', ' | '.join(row)))
+    if len(result.text) > settings.max_document_chars:
+        raise ProcessingError('Документ превышает допустимую длину.')
     if not result.blocks:
         result.warnings.append('В документе нет читаемого текста; нужна ручная проверка.')
     return result

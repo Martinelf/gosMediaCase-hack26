@@ -16,8 +16,8 @@ def dec(value) -> Decimal:
 
 def overall(checks: list[Check]) -> str:
     statuses = {c.status for c in checks}
-    # A proven violation remains visible even if another check could not run.
-    return next((s for s in ('violation', 'error', 'review') if s in statuses), 'passed' if checks else 'review')
+    # Failure must be visible to backend aggregate checks; proven violations stay in checks.
+    return next((s for s in ('error', 'violation', 'review') if s in statuses), 'passed' if checks else 'review')
 
 
 def duration_check(actual: float, minimum: float | None) -> Check:
@@ -123,8 +123,14 @@ def group_checks(data: GroupRequest) -> list[Check]:
     complete = data.scope_confirmed and all(m.status != 'error' and m.duration_sec is not None for m in data.materials)
     # Identical uploaded files are not separate original materials.
     unique_count = len(data.materials) - sum(len(p) - 1 for p in duplicates)
+    unique_materials, seen = [], set()
+    for material in data.materials:
+        if not material.sha256 or material.sha256 not in seen:
+            unique_materials.append(material)
+        if material.sha256:
+            seen.add(material.sha256)
     for name, actual, planned in [('material_count', unique_count, data.planned_count),
-                                   ('total_duration', float(sum((dec(m.duration_sec) for m in data.materials if m.duration_sec is not None), Decimal(0))), data.planned_duration_sec)]:
+                                   ('total_duration', float(sum((dec(m.duration_sec) for m in unique_materials if m.duration_sec is not None), Decimal(0))), data.planned_duration_sec)]:
         known = complete and planned is not None
         checks.append(Check(name=name, status=('passed' if dec(actual) >= dec(planned) else 'violation') if known else 'review',
                             expected=planned, actual=actual, reason='Сравнение с планом за подтверждённый период.' if known
