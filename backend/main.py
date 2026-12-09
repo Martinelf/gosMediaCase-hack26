@@ -239,7 +239,9 @@ async def extract_job(report_id):
             r.mode = service.mode
             r.criteria = extracted.criteria.model_dump()
             r.warnings = extracted.warnings
-            r.document_checks = [c.model_dump() for c in checked.checks]
+            r.document_checks = [c.model_dump() for c in checked.checks] or [{
+                'name': 'Проверка документов', 'status': 'review',
+                'reason': 'ИИ-сервис не предоставил отдельных проверок документов. Требуется ручная сверка.'}]
             r.status = 'criteria'
             r.error = None
     except Exception as exc:
@@ -302,6 +304,8 @@ async def analyze_job(report_id, ids):
                 # Contradictory overall status cannot hide individual failed checks.
                 statuses = {c.status for c in result.checks} | {result.status}
                 final = next((s for s in ('error', 'violation', 'review', 'passed') if s in statuses), 'review')
+                if not result.checks and final == 'passed':
+                    final = 'review'
                 with Session.begin() as db:
                     f = db.get(File, identifier)
                     f.status = final

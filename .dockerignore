@@ -1,0 +1,13 @@
+.git
+storage
+frontend/node_modules
+frontend/dist
+**/__pycache__
+**/.pytest_cache
+**/.venv
+.env*
+Конкурс
+tmp
+ai_service
+models
+weights

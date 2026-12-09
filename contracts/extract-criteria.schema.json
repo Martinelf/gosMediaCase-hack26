@@ -133,6 +133,7 @@
           },
           "min_duration_by_type": {
             "additionalProperties": {
+              "minimum": 0,
               "type": "number"
             },
             "propertyNames": {

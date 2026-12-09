@@ -1,6 +1,6 @@
 """Shared, versioned AI contract. Export with python -m backend.export_contracts."""
-from typing import Literal
-from pydantic import BaseModel, Field, ConfigDict
+from typing import Annotated, Literal
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 Outcome = Literal['passed', 'violation', 'review', 'error']
 MediaType = Literal['extended', 'news', 'thematic', 'other']
@@ -28,7 +28,7 @@ class Criteria(ContractModel):
     year: int = Field(default=2026, ge=2000, le=2100)
     material_count: int | None = Field(default=None, ge=0)
     total_duration_sec: float | None = Field(default=None, ge=0)
-    min_duration_by_type: dict[MediaType, float] = Field(default_factory=dict)
+    min_duration_by_type: dict[MediaType, Annotated[float, Field(ge=0)]] = Field(default_factory=dict)
     topics: list[str] = Field(default_factory=list)
     references: list[Reference] = Field(default_factory=list)
 
@@ -82,6 +82,12 @@ class Segment(ContractModel):
     start: float = Field(ge=0)
     end: float = Field(ge=0)
     text: str
+
+    @model_validator(mode='after')
+    def valid_interval(self):
+        if self.end < self.start:
+            raise ValueError('end must be greater than or equal to start')
+        return self
 
 
 class AnalyzeResponse(ContractModel):
