@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -8,10 +9,11 @@ from fastapi import FastAPI, UploadFile, File as Upload, Form, HTTPException, Ba
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
-from backend.db import Base, engine, Session, STORAGE, Report, File
+from backend.db import Session, STORAGE, Report, File, initialize_database
 from backend.schemas import (ReportCreate, Criteria, ConfirmCriteria, MaterialUpdate, Document,
     DocumentRequest, CheckDocumentsRequest, AnalyzeRequest)
 from backend import ai_client
+from backend.batch import aggregate, extracted_plans, batch_request, unique_media, unique_duration, NUMERIC_CHECKS
 
 logger = logging.getLogger(__name__)
 locks: dict[str, asyncio.Lock] = {}
@@ -24,13 +26,15 @@ MAX_BYTES = int(os.getenv('MAX_UPLOAD_MB', '2048')) * 1024 * 1024
 
 @asynccontextmanager
 async def lifespan(app):
-    Base.metadata.create_all(engine)
+    initialize_database()
     # A process restart must never leave jobs silently stuck forever.
     with Session.begin() as db:
         for r in db.scalars(select(Report).where(Report.status.in_(BUSY))):
             was_extracting = r.status == 'extracting'
             r.status = 'documents_error' if was_extracting else 'completed'
             r.error = 'Обработка прервана перезапуском сервера. Повторите операцию.'
+            r.batch_result = None
+            r.batch_error = r.error if not was_extracting else None
             for f in db.scalars(select(File).where(File.report_id == r.id, File.kind == 'media', File.status.in_(['processing', 'pending']))):
                 f.status = 'error'
                 f.error = r.error
@@ -61,39 +65,33 @@ def file_path(relative):
 
 
 def encode_file(f):
-    return {key: getattr(f, key) for key in ('id', 'kind', 'original_name', 'size', 'title', 'declared_type', 'status', 'error', 'result')} | {
+    return {key: getattr(f, key) for key in ('id', 'kind', 'original_name', 'size', 'sha256', 'file_path', 'title', 'declared_type', 'status', 'error', 'result')} | {
         'url': f'/api/reports/{f.report_id}/files/{f.id}/content'}
-
-
-def aggregate(r, media):
-    checks = []
-    if r.criteria and r.status == 'completed':
-        complete = all(f.result is not None and f.status != 'error' for f in media)
-        duration = sum((f.result or {}).get('duration_sec', 0) for f in media)
-        for name, key, actual in [('Количество материалов', 'material_count', len(media)),
-                                   ('Общий хронометраж, сек.', 'total_duration_sec', duration)]:
-            expected = r.criteria.get(key)
-            status = 'review' if expected is None or not complete else ('passed' if actual >= expected else 'violation')
-            checks.append({'name': name, 'status': status, 'expected': expected, 'actual': actual,
-                           'reason': 'Нужна ручная сверка: неизвестен план или не все файлы обработаны.' if status == 'review' else
-                           ('Плановый показатель достигнут.' if status == 'passed' else 'Плановый показатель не достигнут.')})
-    return checks
 
 
 def encode_report(db, r, detail=True):
     files = list(db.scalars(select(File).where(File.report_id == r.id).order_by(File.id)))
     media = [f for f in files if f.kind == 'media']
+    unique, duplicates = unique_media(media)
     totals = aggregate(r, media)
+    batch_checks = (r.batch_result or {}).get('checks', [])
+    extra_batch = [c for c in batch_checks if c['name'] not in NUMERIC_CHECKS]
     stats = {'total': len(media), 'processed': sum(f.status in ('passed', 'violation', 'review', 'error') for f in media),
              'passed': sum(f.status == 'passed' for f in media), 'violation': sum(f.status == 'violation' for f in media),
              'review': sum(f.status == 'review' for f in media), 'error': sum(f.status == 'error' for f in media),
-             'duration_sec': sum((f.result or {}).get('duration_sec', 0) for f in media)}
-    stats['violations_total'] = (sum(c['status'] == 'violation' for c in r.document_checks + totals) +
+             'unique_total': len(unique), 'duplicates': len(media) - len(unique),
+             'duration_sec': unique_duration(unique)}
+    stats['violations_total'] = (sum(c['status'] == 'violation' for c in r.document_checks + totals + extra_batch) +
                                  sum(sum(c['status'] == 'violation' for c in (f.result or {}).get('checks', [])) or int(f.status == 'violation') for f in media))
     value = {key: getattr(r, key) for key in ('id', 'organization', 'project', 'month', 'year', 'created_at', 'status', 'mode', 'confirmed', 'error')}
     value['stats'] = stats
     if detail:
         value.update(criteria=r.criteria, warnings=r.warnings, document_checks=r.document_checks,
+                     annual_plan={key: (r.criteria or {}).get(key) for key in ('year', 'material_count', 'total_duration_sec')},
+                     monthly_plan=r.monthly_plan or {'material_count': None, 'total_duration_sec': None, 'confirmed': False},
+                     extraction_details=r.extraction_details, batch_checks=extra_batch, batch_error=r.batch_error,
+                     batch_result=r.batch_result,
+                     duplicate_groups=[[{'id': f.id, 'title': f.title, 'original_name': f.original_name} for f in group] for group in duplicates],
                      aggregate_checks=totals, documents=[encode_file(f) for f in files if f.kind != 'media'],
                      materials=[encode_file(f) for f in media])
     return value
@@ -149,6 +147,7 @@ async def upload_file(report_id: str, kind: str = Form(...), file: UploadFile = 
         target = file_path(relative)
         target.parent.mkdir(parents=True, exist_ok=True)
         size = 0
+        digest = hashlib.sha256()
         try:
             with target.open('xb') as stream:
                 while chunk := await file.read(1024 * 1024):
@@ -156,11 +155,13 @@ async def upload_file(report_id: str, kind: str = Form(...), file: UploadFile = 
                     if size > MAX_BYTES:
                         raise HTTPException(413, f'Файл превышает лимит {MAX_BYTES // 1024 // 1024} МБ')
                     stream.write(chunk)
+                    digest.update(chunk)
             if size == 0:
                 raise HTTPException(422, 'Файл пуст')
             with Session.begin() as db:
                 f = File(id=identifier, report_id=report_id, kind=kind, original_name=original,
-                         file_path=relative, size=size, title=Path(original).stem)
+                         file_path=relative, size=size, sha256=digest.hexdigest() if kind == 'media' else None,
+                         title=Path(original).stem)
                 db.add(f)
                 db.flush()
                 return encode_file(f)
@@ -232,12 +233,17 @@ async def extract_job(report_id):
                     for f in db.scalars(select(File).where(File.report_id == report_id, File.kind != 'media'))]
             payload = DocumentRequest(report_id=r.id, organization=r.organization, project=r.project,
                                       month=r.month, year=r.year, documents=docs)
-        extracted = await ai_client.call('/extract-criteria', payload)
-        checked = await ai_client.call('/check-documents', CheckDocumentsRequest(**payload.model_dump(), criteria=extracted.criteria))
+        extracted = await ai_client.call('/extract-criteria-details', payload)
+        annual, monthly = extracted_plans(extracted, payload.month, payload.year)
+        checked = await ai_client.call('/check-documents', CheckDocumentsRequest(**payload.model_dump(), criteria=annual))
         with Session.begin() as db:
             r = get_report(db, report_id)
             r.mode = service.mode
-            r.criteria = extracted.criteria.model_dump()
+            r.criteria = annual.model_dump()
+            r.extraction_details = extracted.model_dump()
+            r.monthly_plan = monthly.model_dump()
+            r.batch_result = None
+            r.batch_error = None
             r.warnings = extracted.warnings
             r.document_checks = [c.model_dump() for c in checked.checks] or [{
                 'name': 'Проверка документов', 'status': 'review',
@@ -276,6 +282,9 @@ async def confirm(report_id: str, payload: ConfirmCriteria):
             if r.status not in ('criteria', 'ready'):
                 raise HTTPException(409, 'Критерии нельзя изменить на текущем этапе')
             r.criteria = payload.criteria.model_dump()
+            r.monthly_plan = payload.monthly_plan.model_dump()
+            r.batch_result = None
+            r.batch_error = None
             r.confirmed = True
             r.status = 'ready'
             db.flush()
@@ -283,6 +292,7 @@ async def confirm(report_id: str, payload: ConfirmCriteria):
 
 
 async def analyze_job(report_id, ids):
+    allow_batch = False
     try:
         service = await ai_client.health()
         with Session.begin() as db:
@@ -290,6 +300,7 @@ async def analyze_job(report_id, ids):
             # Never mix demo extraction with real analysis, or vice versa.
             if service.mode != r.mode:
                 raise RuntimeError('AI mode changed; create a new report')
+        allow_batch = True
         for identifier in ids:
             try:
                 with Session.begin() as db:
@@ -328,9 +339,71 @@ async def analyze_job(report_id, ids):
                 f.status = 'error'
                 f.error = error
     finally:
+        if allow_batch:
+            await run_batch(report_id)
         with Session.begin() as db:
             r = get_report(db, report_id)
             r.status = 'completed'
+
+
+async def run_batch(report_id):
+    """Persist one canonical group verdict, even after retrying a single file."""
+    try:
+        with Session.begin() as db:
+            r = get_report(db, report_id)
+            media = list(db.scalars(select(File).where(File.report_id == report_id, File.kind == 'media').order_by(File.id)))
+            for f in media:
+                if f.sha256 is None:
+                    try:
+                        with file_path(f.file_path).open('rb') as stream:
+                            f.sha256 = hashlib.file_digest(stream, 'sha256').hexdigest()
+                    except OSError:
+                        pass  # The batch service will require manual review of missing hashes.
+            payload = batch_request(r, media)
+        result = await ai_client.call('/check-batch', payload)
+        from backend.batch import validate_batch
+        validate_batch(payload, result)
+        with Session.begin() as db:
+            r = get_report(db, report_id)
+            r.batch_result = result.model_dump()
+            r.batch_error = None
+    except Exception as exc:
+        error = failure_message(exc)
+        with Session.begin() as db:
+            r = get_report(db, report_id)
+            r.batch_result = None
+            r.batch_error = error
+
+
+async def batch_job(report_id):
+    try:
+        service = await ai_client.health()
+        with Session() as db:
+            if service.mode != get_report(db, report_id).mode:
+                raise RuntimeError('AI mode changed; create a new report')
+        await run_batch(report_id)
+    except Exception as exc:
+        error = failure_message(exc)
+        with Session.begin() as db:
+            r = get_report(db, report_id)
+            r.batch_error = error
+    finally:
+        with Session.begin() as db:
+            get_report(db, report_id).status = 'completed'
+
+
+@app.post('/api/reports/{report_id}/batch/retry', status_code=202)
+async def retry_batch(report_id: str, tasks: BackgroundTasks):
+    async with lock(report_id):
+        with Session.begin() as db:
+            r = get_report(db, report_id)
+            if r.status != 'completed':
+                raise HTTPException(409, 'Дождитесь окончания обработки материалов')
+            r.status = 'analyzing'
+            r.batch_result = None
+            r.batch_error = None
+        tasks.add_task(batch_job, report_id)
+    return {'status': 'analyzing'}
 
 
 @app.post('/api/reports/{report_id}/analyze', status_code=202)
@@ -345,6 +418,8 @@ async def start_analysis(report_id: str, tasks: BackgroundTasks):
                 raise HTTPException(422, 'Загрузите хотя бы один медиаматериал')
             r.status = 'analyzing'
             r.error = None
+            r.batch_result = None
+            r.batch_error = None
         tasks.add_task(analyze_job, report_id, ids)
     return {'status': 'analyzing'}
 
@@ -361,6 +436,8 @@ async def retry(report_id: str, file_id: str, tasks: BackgroundTasks):
                 raise HTTPException(409, 'Повторить можно только ошибку завершённой проверки')
             r.status = 'analyzing'
             r.error = None
+            r.batch_result = None
+            r.batch_error = None
             f.status = 'pending'
             f.error = None
             f.result = None

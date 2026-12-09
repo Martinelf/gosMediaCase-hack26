@@ -1,14 +1,38 @@
 import pytest
 
-from fastapi.testclient import TestClient
+import httpx
+import anyio.to_thread
+import fastapi.routing
+import fastapi.dependencies.utils
+import httpx._transports.asgi
 from backend.main import app
 from backend import ai_client
+from backend.tests.test_core import complete
 
 
 @pytest.fixture
-def client():
-    with TestClient(app) as c:
-        yield c
+def client(monkeypatch):
+    # Exercise actual ASGI request handling, multipart parsing, background jobs,
+    # responses and Range, without requiring local TCP sockets on Windows.
+    async def inline(function, *args, **kwargs):
+        return function(*args)
+
+    monkeypatch.setattr(fastapi.routing, 'run_in_threadpool', inline)
+    monkeypatch.setattr(fastapi.dependencies.utils, 'run_in_threadpool', inline)
+    monkeypatch.setattr(anyio.to_thread, 'run_sync', inline)
+    monkeypatch.setattr(httpx._transports.asgi, 'is_running_trio', lambda: False)
+    manager = app.router.lifespan_context(app)
+    complete(manager.__aenter__())
+    transport = httpx.ASGITransport(app)
+    client = httpx.AsyncClient(transport=transport, base_url='http://backend')
+
+    class Client:
+        def __getattr__(self, method):
+            return lambda *args, **kwargs: complete(getattr(client, method)(*args, **kwargs))
+
+    yield Client()
+    complete(client.aclose())
+    complete(manager.__aexit__(None, None, None))
 
 
 def create(client):

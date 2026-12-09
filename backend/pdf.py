@@ -12,10 +12,13 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, KeepTogethe
 LABELS = {'passed': 'Соответствует', 'violation': 'Нарушение', 'review': 'Ручная проверка', 'error': 'Ошибка'}
 KINDS = {'regulation': 'Постановление', 'agreement': 'Соглашение', 'project': 'Описание проекта',
          'report': 'Письменный отчёт', 'financial': 'Финансовый документ'}
+CHECK_LABELS = {'material_count': 'Количество уникальных материалов за месяц',
+                'total_duration': 'Хронометраж уникальных материалов за месяц, сек.',
+                'duplicates': 'Дубликаты SHA-256', 'report_period': 'Дата публикации и отчётный период'}
 
 
 def recommendation(report):
-    statuses = [c['status'] for c in report['document_checks'] + report['aggregate_checks']]
+    statuses = [c['status'] for c in report['document_checks'] + report['aggregate_checks'] + report.get('batch_checks', [])]
     statuses += [m['status'] for m in report['materials']]
     if report['mode'] != 'real':
         return 'Демонстрационное заключение. Не использовать для решения о предоставлении субсидии: содержимое файлов не анализировалось.'
@@ -43,16 +46,22 @@ def render_pdf(report):
     doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=42, leftMargin=42, topMargin=44, bottomMargin=44,
                             title='МедиаКонтроль — заключение', author='МедиаКонтроль')
     story = []
+    names = {m.get('file_path'): m['title'] + ' (' + m['original_name'] + ')' for m in report['materials']}
 
     def p(value, style='Normal'):
         story.append(Paragraph(escape(str(value)).replace('\n', '<br/>'), styles[style]))
         story.append(Spacer(1, 6))
 
     def check(c):
-        p(f"{LABELS.get(c['status'], c['status'])} · {c['name']}", 'Heading2')
+        p(f"{LABELS.get(c['status'], c['status'])} · {CHECK_LABELS.get(c['name'], c['name'])}", 'Heading2')
         if c.get('expected') is not None or c.get('actual') is not None:
-            p(f"Ожидается: {c.get('expected', '—')} · Фактически: {c.get('actual', '—')}")
-        p(c['reason'])
+            actual = c.get('actual')
+            p(f"Ожидается: {c.get('expected') if c.get('expected') is not None else 'Не установлен'} · Фактически: {names.get(actual, actual) if isinstance(actual, str) else actual}")
+        reason = c['reason']
+        for path, title in names.items():
+            if path:
+                reason = reason.replace(path, title)
+        p(reason)
         if c.get('quote'):
             p(f"Цитата: «{c['quote']}»; таймкод: {c.get('timestamp', '—')} сек.")
         ref = c.get('reference')
@@ -70,10 +79,11 @@ def render_pdf(report):
     p('Проверенные документы', 'Heading1')
     for d in report['documents']:
         p(f"{KINDS[d['kind']]}: {d['original_name']}")
-    p('Подтверждённые требования', 'Heading1')
+    p('Годовые показатели проекта — справочно', 'Heading1')
+    p('Годовой план не применяется к отдельному месячному отчёту.', 'Muted')
     c = report['criteria'] or {}
-    for key, label in [('region', 'Регион'), ('year', 'Год'), ('material_count', 'Количество материалов'),
-                       ('total_duration_sec', 'Общий хронометраж, сек.')]:
+    for key, label in [('region', 'Регион'), ('year', 'Год'), ('material_count', 'Годовой план, материалов'),
+                       ('total_duration_sec', 'Годовой хронометраж, сек.')]:
         p(f"{label}: {c.get(key) if c.get(key) is not None else 'Не указан'}")
     for kind, value in c.get('min_duration_by_type', {}).items():
         p(f'Минимальный хронометраж ({kind}): {value} сек.')
@@ -82,8 +92,22 @@ def render_pdf(report):
         p(f"Источник: {ref['document']} · {ref.get('locator', '')} · {ref.get('quote', '')}", 'Muted')
     for warning in report['warnings']:
         p(warning, 'Muted')
-    p('Плановые и фактические показатели', 'Heading1')
+    p(f"Норматив отчётного месяца {report['month']:02d}.{report['year']}", 'Heading1')
+    plan = report.get('monthly_plan') or {}
+    p('Период и нормативы подтверждены пользователем.' if plan.get('confirmed') else 'Месячный норматив не подтверждён: требуется ручная проверка.')
+    p(f"План месяца, материалов: {plan.get('material_count') if plan.get('material_count') is not None else 'Не установлен'}")
+    p(f"План месяца, секунд: {plan.get('total_duration_sec') if plan.get('total_duration_sec') is not None else 'Не установлен'}")
+    stats = report['stats']
+    p(f"Загружено: {stats['total']} · Уникальных: {stats['unique_total']} · Дубликатов: {stats['duplicates']} · Хронометраж уникальных: {stats['duration_sec']} сек.")
+    p('Сравнение с подтверждённым месячным планом', 'Heading1')
     for item in report['aggregate_checks']:
+        check(item)
+    p('Групповая проверка и дубликаты', 'Heading1')
+    if report.get('batch_error') or not report.get('batch_result'):
+        p(report.get('batch_error') or 'Групповая проверка не выполнена. Требуется ручная сверка.')
+    for group in report.get('duplicate_groups', []):
+        p('Одинаковые файлы (учитывается один оригинал): ' + '; '.join(f"{m['title']} ({m['original_name']})" for m in group))
+    for item in report.get('batch_checks', []):
         check(item)
     p('Документы и финансовые расчёты', 'Heading1')
     if not report['document_checks']:
@@ -103,7 +127,7 @@ def render_pdf(report):
             for item in result['checks']:
                 check(item)
     p('Вопросы для ручной проверки', 'Heading1')
-    review = [c['reason'] for c in report['document_checks'] + report['aggregate_checks'] if c['status'] in ('review', 'error')]
+    review = [c['reason'] for c in report['document_checks'] + report['aggregate_checks'] + report.get('batch_checks', []) if c['status'] in ('review', 'error')]
     for m in report['materials']:
         if m['status'] in ('review', 'error'):
             review.append(f"{m['title']}: {m['error'] or 'Проверить обоснования и доказательства.'}")

@@ -5,6 +5,8 @@ from backend import schemas as s
 ENDPOINTS = {
     '/health': ('GET', None, s.HealthResponse),
     '/extract-criteria': ('POST', s.DocumentRequest, s.ExtractResponse),
+    '/extract-criteria-details': ('POST', s.DocumentRequest, s.DetailedExtract),
+    '/check-batch': ('POST', s.GroupRequest, s.CheckDocumentsResponse),
     '/check-documents': ('POST', s.CheckDocumentsRequest, s.CheckDocumentsResponse),
     '/analyze-media': ('POST', s.AnalyzeRequest, s.AnalyzeResponse),
 }

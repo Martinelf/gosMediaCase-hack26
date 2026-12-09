@@ -1,9 +1,10 @@
 """Deterministic fixtures; no document or media analysis is performed."""
 import hashlib
+from decimal import Decimal
 from fastapi import FastAPI
 from backend.schemas import (DocumentRequest, ExtractResponse, Criteria, Reference,
     CheckDocumentsRequest, CheckDocumentsResponse, Check, AnalyzeRequest,
-    AnalyzeResponse, Segment, HealthResponse)
+    AnalyzeResponse, Segment, HealthResponse, DetailedExtract, ExtractionDetails, ExtractionFact, GroupRequest)
 
 app = FastAPI(title='МедиаКонтроль — демонстрационный ИИ', version='1.0')
 
@@ -21,6 +22,41 @@ def extract(payload: DocumentRequest):
         topics=['Образование', 'Экономика', 'Инфраструктура'],
         references=[Reference(document='Соглашение (пример)', locator='п. 2.1', quote='Демонстрационные требования')]),
         warnings=['ДЕМО: критерии взяты из тестового примера. Содержимое загруженных документов не анализировалось.'])
+
+
+@app.post('/extract-criteria-details', response_model=DetailedExtract)
+def extract_details(payload: DocumentRequest):
+    basic = extract(payload)
+    values = basic.criteria.model_dump(exclude={'references'})
+    values.update(material_count=145, total_duration_sec=21300,
+                  monthly_schedule={str(m): {'total': 10 if m == 1 else 15 if m == 12 else 12} for m in range(1, 13)})
+    return DetailedExtract(criteria=ExtractionDetails(**values), facts=[ExtractionFact(
+        field='monthly_schedule', value='{}', reference=Reference(document='График проекта (ДЕМО)', locator='таблица 1',
+        quote='Январь: 10 материалов. Месячный хронометраж не установлен.'))], warnings=basic.warnings)
+
+
+@app.post('/check-batch', response_model=CheckDocumentsResponse)
+def check_batch(payload: GroupRequest):
+    unique, seen, duplicates = [], set(), []
+    for m in payload.materials:
+        if m.sha256 and m.sha256 in seen:
+            duplicates.append(m.file_path)
+        else:
+            unique.append(m)
+        if m.sha256:
+            seen.add(m.sha256)
+    complete = payload.scope_confirmed and all(m.sha256 and m.duration_sec is not None and m.status != 'error' for m in payload.materials)
+    checks = [Check(name='duplicates', status='violation' if duplicates else 'passed',
+                    reason='ДЕМО: дубликаты SHA-256: ' + ', '.join(duplicates) if duplicates else 'ДЕМО: дубликаты SHA-256 не обнаружены.')]
+    for name, actual, planned in [('material_count', len(unique), payload.planned_count),
+        ('total_duration', float(sum((Decimal(str(m.duration_sec)) for m in unique if m.duration_sec is not None), Decimal(0))), payload.planned_duration_sec)]:
+        known = complete and planned is not None
+        checks.append(Check(name=name, expected=planned, actual=actual,
+            status=('passed' if Decimal(str(actual)) >= Decimal(str(planned)) else 'violation') if known else 'review',
+            reason='ДЕМО: сравнение с подтверждённым месячным планом, без дубликатов.' if known else 'ДЕМО: месячный норматив или полнота анализа не подтверждены.'))
+    checks += [Check(name='report_period', status='review', actual=m.file_path,
+                     reason='ДЕМО: дата публикации не указана.') for m in payload.materials]
+    return CheckDocumentsResponse(checks=checks)
 
 
 @app.post('/check-documents', response_model=CheckDocumentsResponse)
