@@ -97,6 +97,8 @@ def test_failed_analysis_and_retry(monkeypatch):
     complete(main.retry(identifier, m['id'], tasks))
     complete(tasks())
     assert main.report_detail(identifier)['stats']['error'] == 0
+    assert main.report_detail(identifier)['batch_result'] is not None
+    assert main.report_detail(identifier)['batch_error'] is None
 
 
 def test_upload_rules_and_ownership():
@@ -186,3 +188,25 @@ def test_real_http_client_validates_transport_and_response(monkeypatch):
     monkeypatch.setattr(ai_client.httpx, 'AsyncClient', lambda **kw: original_client(transport=httpx.MockTransport(invalid), **kw))
     with pytest.raises(ValidationError):
         complete(ai_client.call('/analyze-media', payload))
+
+
+def test_additive_migration_keeps_legacy_annual_plan_and_is_idempotent(monkeypatch, tmp_path):
+    import json
+    from sqlalchemy import create_engine, text, inspect
+    from backend import db as database
+    legacy = create_engine('sqlite:///' + (tmp_path / 'legacy.db').as_posix())
+    with legacy.begin() as connection:
+        connection.execute(text('CREATE TABLE reports (id TEXT PRIMARY KEY, criteria JSON)'))
+        connection.execute(text('CREATE TABLE files (id TEXT PRIMARY KEY, file_path TEXT)'))
+        connection.execute(text('INSERT INTO reports VALUES (:id, :criteria)'),
+                           {'id': 'old', 'criteria': json.dumps({'material_count': 145, 'total_duration_sec': 21300})})
+    monkeypatch.setattr(database, 'engine', legacy)
+    database.initialize_database()
+    database.initialize_database()
+    with legacy.connect() as connection:
+        row = connection.execute(text('SELECT criteria, monthly_plan, batch_result FROM reports')).one()
+        assert json.loads(row.criteria)['material_count'] == 145
+        assert row.monthly_plan is None
+        assert row.batch_result is None
+        assert 'sha256' in {c['name'] for c in inspect(connection).get_columns('files')}
+    legacy.dispose()

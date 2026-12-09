@@ -15,11 +15,14 @@ def client(monkeypatch):
     # Exercise actual ASGI request handling, multipart parsing, background jobs,
     # responses and Range, without requiring local TCP sockets on Windows.
     async def inline(function, *args, **kwargs):
+        return function(*args, **kwargs)
+
+    async def inline_anyio(function, *args, **options):
         return function(*args)
 
     monkeypatch.setattr(fastapi.routing, 'run_in_threadpool', inline)
     monkeypatch.setattr(fastapi.dependencies.utils, 'run_in_threadpool', inline)
-    monkeypatch.setattr(anyio.to_thread, 'run_sync', inline)
+    monkeypatch.setattr(anyio.to_thread, 'run_sync', inline_anyio)
     monkeypatch.setattr(httpx._transports.asgi, 'is_running_trio', lambda: False)
     manager = app.router.lifespan_context(app)
     complete(manager.__aenter__())

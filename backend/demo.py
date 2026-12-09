@@ -36,12 +36,13 @@ def main():
             res.raise_for_status()
         client.post(f'/reports/{identifier}/extract').raise_for_status()
         report = wait(client, identifier, {'criteria'})
-        client.post(f'/reports/{identifier}/confirm', json={'criteria': report['criteria']}).raise_for_status()
-        for title in ['Строительство школы', 'Ремонт дорог', 'Интервью о развитии края']:
+        client.post(f'/reports/{identifier}/confirm', json={'criteria': report['criteria'],
+            'monthly_plan': {'material_count': 3, 'total_duration_sec': 480, 'confirmed': True}}).raise_for_status()
+        for index, title in enumerate(['Строительство школы', 'Ремонт дорог', 'Интервью о развитии края']):
             buffer = io.BytesIO()
             with wave.open(buffer, 'wb') as sound:
                 sound.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
-                sound.writeframes(b''.join(struct.pack('<h', int(500 * math.sin(2 * math.pi * 220 * i / 8000))) for i in range(8000 * 30)))
+                sound.writeframes(b''.join(struct.pack('<h', int(500 * math.sin(2 * math.pi * (220 + index * 110) * i / 8000))) for i in range(8000 * 30)))
             res = client.post(f'/reports/{identifier}/files', data={'kind': 'media'},
                 files={'file': (title + '.wav', buffer.getvalue(), 'audio/wav')})
             res.raise_for_status()

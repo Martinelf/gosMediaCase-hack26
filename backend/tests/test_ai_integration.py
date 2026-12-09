@@ -110,6 +110,7 @@ def test_january_ten_unique_meets_ten_and_not_annual_145(real_ai):
     assert checks['total_duration']['status'] == 'review'
     assert report['annual_plan']['material_count'] == 145
     assert report['annual_plan']['total_duration_sec'] == 21300
+    assert report['aggregate_checks'] == [c for c in report['batch_result']['checks'] if c['name'] in ('material_count', 'total_duration')]
     import json
     request = json.loads([body for path, body in real_ai[1] if path == '/check-batch'][-1])
     assert request['planned_count'] == 10
@@ -127,7 +128,7 @@ def test_january_nine_unique_violates_ten(real_ai):
     assert checks['material_count']['expected'] == 10
 
 
-def test_duplicate_is_detected_and_duration_is_not_doubled(real_ai):
+def test_duplicate_is_detected_and_duration_is_not_doubled(real_ai, monkeypatch):
     identifier = monthly_report(count=1, duration=100)
     analyzed_files(identifier, 2, duplicate=True)
     report, checks = check_batch(identifier)
@@ -142,7 +143,19 @@ def test_duplicate_is_detected_and_duration_is_not_doubled(real_ai):
     assert any(c['name'] == 'duplicates' and c['status'] == 'violation' for c in report['batch_checks'])
     with Session() as db:
         assert db.get(Report, identifier).batch_result['checks'] == report['batch_result']['checks']
+    from backend import pdf
+    original_paragraph = pdf.Paragraph
+    paragraphs = []
+
+    def record(text, style):
+        paragraphs.append(text)
+        return original_paragraph(text, style)
+
+    monkeypatch.setattr(pdf, 'Paragraph', record)
     assert main.conclusion(identifier).body.startswith(b'%PDF-')
+    assert any('Годовые показатели' in p for p in paragraphs)
+    assert any('Норматив отчётного месяца 01.2026' in p for p in paragraphs)
+    assert any('Дубликаты SHA-256' in p for p in paragraphs)
     html = main.conclusion_html(identifier).body.decode()
     assert 'Дубликаты' in html and 'Годовой план не применяется' in html
     from backend.pdf import recommendation
@@ -189,6 +202,28 @@ def test_failed_batch_requires_review_and_retry_replaces_all_checks(real_ai, mon
     report, checks = check_batch(identifier)
     assert checks['material_count']['status'] == 'passed'
     assert report['batch_error'] is None
+
+
+def test_contradictory_batch_totals_are_rejected_instead_of_local_verdicts(real_ai, monkeypatch):
+    identifier = monthly_report(count=1, duration=100)
+    analyzed_files(identifier, 2, duplicate=True)
+    original = ai_client.call
+
+    async def wrong_total(path, payload):
+        response = await original(path, payload)
+        if path == '/check-batch':
+            next(c for c in response.checks if c.name == 'total_duration').actual = 200
+        return response
+
+    monkeypatch.setattr(ai_client, 'call', wrong_total)
+    complete(main.run_batch(identifier))
+    with Session.begin() as db:
+        db.get(Report, identifier).status = 'completed'
+    report = main.report_detail(identifier)
+    assert report['batch_result'] is None
+    assert report['batch_error']
+    assert report['stats']['duration_sec'] == 100
+    assert all(c['status'] == 'review' for c in report['aggregate_checks'])
 
 
 def test_real_project_document_extracts_annual_and_january_separately(real_ai):
