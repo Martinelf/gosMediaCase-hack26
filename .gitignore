@@ -13,6 +13,9 @@ __pycache__/
 .env
 .env.*
 !.env.example
+certs/
+*.pem
+*.key
 node_modules/
 dist/
 *.tsbuildinfo

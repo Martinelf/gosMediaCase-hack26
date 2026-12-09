@@ -6,6 +6,9 @@ frontend/dist
 **/.pytest_cache
 **/.venv
 .env*
+certs
+**/*.pem
+**/*.key
 Конкурс
 tmp
 ai_service
