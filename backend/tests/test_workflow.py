@@ -1,18 +1,8 @@
-import io
-import os
-import tempfile
-from pathlib import Path
 import pytest
-
-_temporary = tempfile.TemporaryDirectory(prefix='mediacontrol-tests-')
-os.environ['STORAGE_DIR'] = _temporary.name
-os.environ['AI_MODE'] = 'mock'
-os.environ.pop('DATABASE_URL', None)
 
 from fastapi.testclient import TestClient
 from backend.main import app
 from backend import ai_client
-from backend.schemas import AnalyzeResponse
 
 
 @pytest.fixture
