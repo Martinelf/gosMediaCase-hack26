@@ -14,6 +14,7 @@ from .video_media import media_ready
 from .video_service import VideoJobs
 from .batches.service import BatchStore, BatchRunner
 from .batches.api import register_batch_routes
+from .folder_checks import register_folder_routes
 
 
 def create_app(settings: Settings | None = None, provider: Provider | None = None,
@@ -101,6 +102,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
         return FileResponse(ROOT / 'static' / 'video.html')
 
     register_video_routes(app, settings, settings.configured or provider is not None)
+    register_folder_routes(app, settings)
     register_batch_routes(app, settings)
     app.mount('/static', StaticFiles(directory=ROOT / 'static'), name='static')
     return app

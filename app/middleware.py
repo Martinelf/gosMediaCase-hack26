@@ -75,7 +75,7 @@ class RequestGate:
                 return await self.error(scope, receive, send, 429, 'rate_limit',
                                         'Слишком много запросов. Повторите через минуту.', request_id)
             bucket.append(now)
-            is_video = scope.get('method') == 'POST' and (scope['path'] in {'/api/videos', '/api/model-comparisons'} or (scope['path'].startswith('/api/batches/') and scope['path'].endswith('/files')))
+            is_video = scope.get('method') == 'POST' and (scope['path'] in {'/api/videos', '/api/model-comparisons'} or (scope['path'].startswith(('/api/batches/', '/api/folder-checks/')) and scope['path'].endswith('/files')))
             limit = self.settings.video_max_upload_mb * 1024 * 1024 + 65536
             try:
                 length = int(headers.get(b'content-length', b'0'))

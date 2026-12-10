@@ -22,7 +22,7 @@ def needs_ocr(text: str) -> bool:
 def _process_document(path: str | Path, *, document_id: str | None = None,
                      artifact_dir: str | Path, ocr_options: dict | None = None,
                      batch_id: str = '', force_pages: set[int] | None = None,
-                     table_document: bool = False, ocr_provider=None) -> dict:
+                     table_document: bool = False, ocr_provider=None, progress_callback=None) -> dict:
     """Retain readable pages and retry only requested/missing OCR pages.
 
     Call from a worker thread; all page operations here are synchronous.
@@ -37,6 +37,8 @@ def _process_document(path: str | Path, *, document_id: str | None = None,
     tables = [t for t in document['tables'] if not t.get('page')]
     for original in document['pages']:
         number = original['page']
+        if progress_callback:
+            progress_callback(number, len(document['pages']), 'started')
         page = dict(original)
         must_ocr = Path(path).suffix.lower() == '.pdf' and (table_document or needs_ocr(page.get('text', '')) or number in (force_pages or set()))
         if must_ocr:
@@ -70,6 +72,8 @@ def _process_document(path: str | Path, *, document_id: str | None = None,
             page.update(status='success', method='direct')
         pages.append(page)
         tables.extend(page.get('tables', []))
+        if progress_callback:
+            progress_callback(number, len(document['pages']), page.get('status', 'unknown'))
     document.update(pages=pages, tables=tables, text='\n\n'.join(p.get('text', '') for p in pages),
                     status='partial' if any(p.get('status') == 'error' for p in pages) else 'success')
     if table_document and document['status'] == 'partial':
@@ -80,6 +84,9 @@ def _process_document(path: str | Path, *, document_id: str | None = None,
             document['tables'] = [t for t in tables if t.get('page') not in failed_pages] + [
                 t for t in layout_tables if t['page'] in failed_pages]
             document['warnings'].append('OCR не выполнен: использован существующий текстовый слой с координатами; требуется ручная сверка')
+    # Fallback tables can be appended after successful later pages; restore
+    # document order before joining rows continued across page boundaries.
+    document['tables'].sort(key=lambda table: (table.get('page') or 0, table.get('table_index', 0)))
     document['extraction'] = parse_air_certificate(document) if table_document else extract_project_criteria(document)
     if document['status'] == 'partial':
         document['extraction'].setdefault('warnings', []).append('Не все страницы распознаны; извлечение неполно')
