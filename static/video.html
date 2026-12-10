@@ -1,7 +1,185 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Проверка сюжетов</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/folder.css"><script src="/static/folder.js" defer></script></head>
-<body><header><a class="brand" href="/">← Главная</a><span class="header-label">Проверка медиаматериалов</span></header><main><div class="intro"><span class="eyebrow">ЭФИРНАЯ СПРАВКА И ВИДЕО</span><h1>Проверка сюжетов<span class="dot">.</span></h1><p>Выберите папку со справкой PDF и пронумерованными видео.</p></div>
-<div class="workspace"><section class="input-panel"><h2>Параметры проверки</h2><label for="folder-files">Исходная папка</label><input id="folder-files" type="file" webkitdirectory multiple><p class="hint">Временно без чтения PDF: проверяются заданные сюжеты №1 и №2 из выбранной папки.</p>
-<label for="media-mode">Режим проверки</label><select id="media-mode"><option value="video">Только по видео</option><option value="audio">Только по аудио</option><option value="both" selected>Комплексный (видео и аудио)</option></select>
-<label for="model-mode">Модель проверки</label><select id="model-mode"><option value="yandex">Алиса (Яндекс)</option><option value="sber">GigaChat Pro</option><option value="both">Комплексный (Алиса + GigaChat Pro)</option></select>
-<label for="folder-token">Токен доступа <span class="optional">если установлен</span></label><input id="folder-token" type="password" autocomplete="off"><button id="folder-start" class="primary" disabled>Проверить папку ↗</button><div id="progress-panel" class="progress-panel" hidden><div class="progress-heading"><strong id="progress-stage">Подготовка</strong><span id="progress-elapsed">0 с</span></div><progress id="progress-bar" aria-label="Прогресс текущего этапа" max="100"></progress><p id="folder-progress" role="status" class="hint">Выберите папку.</p><p id="progress-detail" class="hint"></p><details class="progress-debug" open><summary>Ход обработки и отладка по этапам</summary><ol id="progress-events"></ol></details></div><div id="folder-error" role="alert" class="error" hidden></div></section>
-<section class="result-panel"><h2>Заключение</h2><div id="folder-empty" class="empty-state"><h3>Результаты появятся здесь</h3><p>Сначала распознаем справку, затем проверим видео, перечисленные в ней.</p></div><div id="folder-results" hidden><div id="folder-verdict" class="folder-verdict"></div><p id="folder-summary" class="hint"></p><div id="folder-warnings" class="warnings"></div><div id="folder-rows"></div><div id="folder-extras"></div><button id="folder-download" class="text-button">Скачать заключение JSON ↓</button></div></section></div></main></body></html>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Проверка сюжетов</title>
+<link rel="stylesheet" href="/static/folder.css">
+<script src="/static/folder.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#results">Перейти к результатам</a>
+
+<header class="topbar">
+  <a class="brand" href="/" aria-label="Проверка сюжетов — на главную">
+    <span class="brand-mark" aria-hidden="true">▶</span>
+    <span class="brand-name">Проверка сюжетов</span>
+  </a>
+  <div class="services" id="services" role="group" aria-label="Состояние сервисов"></div>
+</header>
+
+<main class="layout">
+  <!-- ───────────── Настройка проверки ───────────── -->
+  <aside class="panel setup" aria-labelledby="setup-title">
+    <div class="setup-head">
+      <h1 id="setup-title">Новая проверка</h1>
+      <p class="lead">Сверяем видео с эфирной справкой: тема сюжета, хронометраж и речь.</p>
+    </div>
+
+    <section class="step" aria-labelledby="step1-title">
+      <h2 id="step1-title"><span class="step-num" aria-hidden="true">1</span>Папка с материалами</h2>
+      <label class="dropzone" id="dropzone" for="folder-files">
+        <span class="dropzone-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        </span>
+        <span class="dropzone-text">
+          <strong id="dropzone-title">Выберите папку</strong>
+          <span id="dropzone-hint">Видео с номерами в названии: 01.mp4, 02.mp4…</span>
+        </span>
+      </label>
+      <input id="folder-files" class="visually-hidden" type="file" webkitdirectory multiple>
+      <ul id="folder-chips" class="chips" aria-label="Содержимое папки"></ul>
+    </section>
+
+    <fieldset class="step choice" aria-labelledby="step2-title">
+      <legend id="step2-title"><span class="step-num" aria-hidden="true">2</span>Что проверять</legend>
+      <div class="segmented" role="radiogroup">
+        <label class="option">
+          <input type="radio" name="media" value="video">
+          <span class="option-body"><strong>Видео</strong><small>Только кадры</small></span>
+        </label>
+        <label class="option">
+          <input type="radio" name="media" value="audio">
+          <span class="option-body"><strong>Аудио</strong><small>Только речь</small></span>
+        </label>
+        <label class="option">
+          <input type="radio" name="media" value="both" checked>
+          <span class="option-body"><strong>Комплексно</strong><small>Кадры и речь</small></span>
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="step choice" aria-labelledby="step3-title">
+      <legend id="step3-title"><span class="step-num" aria-hidden="true">3</span>Чем проверять</legend>
+      <div class="segmented" role="radiogroup">
+        <label class="option">
+          <input type="radio" name="models" value="yandex" checked>
+          <span class="option-body"><strong>Алиса</strong><small>Яндекс</small></span>
+        </label>
+        <label class="option">
+          <input type="radio" name="models" value="sber">
+          <span class="option-body"><strong>GigaChat Pro</strong><small>Сбер</small></span>
+        </label>
+        <label class="option">
+          <input type="radio" name="models" value="both">
+          <span class="option-body"><strong>Обе модели</strong><small>Сравнение мнений</small></span>
+        </label>
+      </div>
+    </fieldset>
+
+    <details class="advanced">
+      <summary>Дополнительно</summary>
+      <label for="folder-token">Токен доступа <span class="muted">если установлен</span></label>
+      <input id="folder-token" type="password" autocomplete="off">
+    </details>
+
+    <div id="service-warning" class="notice notice-warn" role="status" hidden></div>
+    <div id="folder-error" class="notice notice-error" role="alert" hidden></div>
+
+    <div class="actions">
+      <button id="folder-start" class="btn btn-primary" type="button" disabled>Запустить проверку</button>
+      <button id="folder-cancel" class="btn btn-danger" type="button" hidden>Остановить</button>
+    </div>
+    <p class="fineprint">Демо-режим: чтение PDF отключено, проверяются сюжеты №1 и №2 из заданной таблицы.</p>
+  </aside>
+
+  <!-- ───────────── Ход проверки и результат ───────────── -->
+  <section class="content" id="results" aria-live="polite" aria-label="Результаты проверки">
+
+    <div id="folder-empty" class="empty">
+      <div class="empty-art" aria-hidden="true">
+        <span class="light light-green"></span><span class="light light-yellow"></span><span class="light light-red"></span>
+      </div>
+      <h2>Здесь появится заключение</h2>
+      <p>Выберите папку и запустите проверку — по каждому сюжету вы увидите светофор, обоснование и ключевые кадры.</p>
+      <ol class="how">
+        <li><strong>Таблица</strong><span>Тема и хронометраж каждого сюжета</span></li>
+        <li><strong>Анализ</strong><span>Кадры, речь и сверка темы моделями</span></li>
+        <li><strong>Заключение</strong><span>Зелёный, жёлтый или красный по каждому файлу</span></li>
+      </ol>
+    </div>
+
+    <div id="run-panel" class="card run" hidden>
+      <div class="run-top">
+        <div>
+          <span class="eyebrow" id="run-phase">Шаг 2 из 2</span>
+          <h2 id="progress-stage">Подготовка</h2>
+          <p id="folder-progress" class="muted">Выберите папку.</p>
+        </div>
+        <div class="run-percent" aria-hidden="true"><span id="progress-percent">0</span><small>%</small></div>
+      </div>
+      <div class="bar" id="progress-bar" role="progressbar" aria-label="Общий прогресс проверки" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span class="bar-fill" id="progress-fill"></span>
+      </div>
+      <dl class="run-stats">
+        <div><dt>Прошло</dt><dd id="progress-elapsed">0:00</dd></div>
+        <div><dt>Параллельно</dt><dd id="progress-parallel">—</dd></div>
+        <div><dt>Осталось примерно</dt><dd id="progress-eta">считаем…</dd></div>
+        <div><dt>Сюжетов готово</dt><dd id="progress-done">0</dd></div>
+      </dl>
+      <details class="log" id="progress-debug" open>
+        <summary>Ход обработки по этапам</summary>
+        <ol id="progress-events" class="log-list"></ol>
+      </details>
+    </div>
+
+    <div id="folder-results" hidden>
+      <div id="folder-verdict" class="verdict" data-color="yellow">
+        <span class="verdict-icon" id="verdict-icon" aria-hidden="true">!</span>
+        <div class="verdict-text">
+          <strong id="verdict-title">Проверка выполняется</strong>
+          <span id="folder-summary" class="muted"></span>
+        </div>
+        <div class="export" id="export-bar" hidden>
+          <button class="btn btn-ghost" type="button" data-export="pdf">PDF</button>
+          <button class="btn btn-ghost" type="button" data-export="xlsx">Excel</button>
+          <button class="btn btn-ghost" type="button" data-export="json">JSON</button>
+        </div>
+      </div>
+      <div class="meter" id="verdict-meter" aria-hidden="true">
+        <span class="meter-green"></span><span class="meter-yellow"></span><span class="meter-red"></span>
+      </div>
+
+      <div id="folder-warnings" class="notes"></div>
+
+      <div class="toolbar">
+        <div class="filters" role="group" aria-label="Фильтр по заключению" id="filters">
+          <button type="button" class="filter is-active" data-filter="all" aria-pressed="true">Все <b>0</b></button>
+          <button type="button" class="filter" data-filter="red" aria-pressed="false"><i class="dot dot-red"></i>Красные <b>0</b></button>
+          <button type="button" class="filter" data-filter="yellow" aria-pressed="false"><i class="dot dot-yellow"></i>Жёлтые <b>0</b></button>
+          <button type="button" class="filter" data-filter="green" aria-pressed="false"><i class="dot dot-green"></i>Зелёные <b>0</b></button>
+        </div>
+        <button type="button" class="btn btn-link" id="toggle-all">Развернуть всё</button>
+      </div>
+
+      <div id="folder-rows" class="cards"></div>
+      <p id="filter-empty" class="muted center" hidden>В этой категории сюжетов нет.</p>
+      <div id="folder-extras"></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="lightbox" class="lightbox" aria-label="Просмотр кадра">
+  <figure>
+    <img id="lightbox-image" alt="">
+    <figcaption id="lightbox-caption"></figcaption>
+  </figure>
+  <div class="lightbox-nav">
+    <button class="btn btn-ghost" type="button" id="lightbox-prev" aria-label="Предыдущий кадр">←</button>
+    <button class="btn btn-ghost" type="button" id="lightbox-close">Закрыть</button>
+    <button class="btn btn-ghost" type="button" id="lightbox-next" aria-label="Следующий кадр">→</button>
+  </div>
+</dialog>
+</body>
+</html>
