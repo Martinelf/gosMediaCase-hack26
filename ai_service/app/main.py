@@ -1,12 +1,19 @@
 from contextlib import asynccontextmanager
+import asyncio
+import hmac
 import importlib.util
 import shutil
-from fastapi import FastAPI, Request
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from .config import Settings, load_settings
 from .service import AnalysisService
 from .schemas.contract import (AnalyzeRequest, AnalyzeResponse, DocumentRequest, ExtractResponse,
     CheckDocumentsRequest, CheckDocumentsResponse, HealthResponse)
+from .schemas.asr import TranscribeResponse
 from .documents.criteria import DetailedExtract
 from .rules.numeric import GroupRequest, group_checks
 from .utils.files import ProcessingError
@@ -67,6 +74,32 @@ def create_app(settings: Settings | None = None):
         # Bound concurrent pipelines; ASR inference itself is also locked.
         with service.media_lock:
             return service.analyze(payload)
+
+    @app.post('/transcribe', response_model=TranscribeResponse)
+    async def transcribe(request: Request):
+        """Служебная расшифровка аудио/видео для сервиса описания видеоряда.
+
+        Тело запроса — сам файл (application/octet-stream), без multipart и без
+        путей внутри storage: видео-сервис присылает уже извлечённую дорожку.
+        """
+        token = service.settings.transcribe_token
+        if token and not hmac.compare_digest(request.headers.get('authorization', ''), 'Bearer ' + token):
+            raise HTTPException(401, 'Нужен служебный токен AI_TRANSCRIBE_TOKEN.')
+        limit = service.settings.transcribe_max_bytes
+        with TemporaryDirectory(prefix='ai-transcribe-') as tmp:
+            path = Path(tmp) / 'audio.bin'
+            size = 0
+            with path.open('wb') as output:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > limit:
+                        raise HTTPException(413, 'Аудиофайл превышает допустимый размер.')
+                    # Chunks are transport-sized, the file is never buffered in RAM.
+                    await asyncio.to_thread(output.write, chunk)
+            if not size:
+                raise HTTPException(422, 'Пустой запрос: пришлите аудиофайл в теле.')
+            # GigaAM inference is blocking and serialised by its own lock.
+            return await run_in_threadpool(service.transcribe_file, path)
 
     @app.post('/check-batch', response_model=CheckDocumentsResponse)
     def batch(payload: GroupRequest):

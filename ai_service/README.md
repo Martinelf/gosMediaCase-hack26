@@ -47,8 +47,11 @@ GigaAM загружается один раз при старте. Первый 
 | POST | `/extract-criteria` | `DocumentRequest` → `ExtractResponse` 1.0 |
 | POST | `/check-documents` | `CheckDocumentsRequest` → `CheckDocumentsResponse` 1.0 |
 | POST | `/analyze-media` | `AnalyzeRequest` → `AnalyzeResponse` 1.0 |
+| POST | `/transcribe` | Служебная расшифровка для сервиса видео: тело — сам файл, ответ — `{model, device, duration_sec, segments[], text, cached, warnings[]}` |
 | POST | `/extract-criteria-details` | Дополнение: полный план, сроки, субсидия, помесячный график и все факты с источниками |
 | POST | `/check-batch` | Дополнение: дубликаты, количество, общий хронометраж, даты публикации и структурированные финансы |
+
+`/transcribe` не принимает пути внутри storage и не требует multipart: сервис описания видеоряда (`visual-search`) присылает уже извлечённую дорожку потоком `application/octet-stream` и получает сегменты с таймкодами в секундах. Лимит тела — `AI_TRANSCRIBE_MAX_BYTES` (256 МиБ по умолчанию), вызов сериализуется тем же замком, что и анализ медиа, и переиспользует ASR-кеш. Если задан `AI_TRANSCRIBE_TOKEN`, обязателен заголовок `Authorization: Bearer <токен>`. Отсутствие аудиодорожки, отключённый ASR и нечитаемый файл возвращают 422 с понятным `detail`, а не пустой транскрипт.
 
 Для основного backend: `AI_MODE=http`, `AI_SERVICE_URL=http://localhost:8001`, `AI_TIMEOUT_SEC=900`. В Docker используйте имя контейнера вместо localhost. Синхронные запросы выполняются backend в фоне. Ответы стандартных четырёх endpoint не содержат полей дополнительных расширений.
 

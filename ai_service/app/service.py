@@ -1,11 +1,13 @@
 from threading import RLock
+from pathlib import Path
 from .config import Settings
 from .schemas.contract import (AnalyzeRequest, AnalyzeResponse, Check, DocumentRequest, CheckDocumentsRequest,
                                 CheckDocumentsResponse)
+from .schemas.asr import TranscribeResponse
 from .documents.reader import read_document
 from .documents.criteria import extract_details, contract_response
 from .documents.checks import check_documents
-from .transcription.media import probe, GigaAMTranscriber
+from .transcription.media import probe, GigaAMTranscriber, transcript_text
 from .llm.client import GigaChatClient
 from .llm.semantic import analyze_semantics
 from .rules.numeric import duration_check, overall
@@ -53,6 +55,22 @@ class AnalysisService:
     def check_documents(self, request: CheckDocumentsRequest):
         documents, _, checks = self.read_documents(request)
         return CheckDocumentsResponse(checks=check_documents(request, documents, checks))
+
+    def transcribe_file(self, path: Path):
+        """Полная расшифровка присланного файла: используется сервисом обработки видео."""
+        if not self.settings.asr_enabled:
+            raise ProcessingError('Распознавание речи отключено (AI_ASR_ENABLED=false).')
+        self.asr.load()
+        if self.asr.model is None:
+            raise ProcessingError(self.asr.error or 'GigaAM ещё не загружена.')
+        info = probe(path, self.settings)
+        if not any(stream.get('codec_type') == 'audio' for stream in info.streams):
+            raise ProcessingError('В файле нет аудиодорожки — распознавать нечего.')
+        segments, cached = self.asr.transcribe(path, info)
+        return TranscribeResponse(model=self.settings.asr_model, device=self.settings.asr_device,
+                                  duration_sec=info.duration_sec, segments=segments,
+                                  text=transcript_text(segments), cached=cached,
+                                  warnings=[] if segments else ['Речь не распознана: в аудио нет различимой речи.'])
 
     def analyze(self, request: AnalyzeRequest):
         path = self.path(request.file_path)

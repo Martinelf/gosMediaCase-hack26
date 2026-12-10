@@ -131,6 +131,11 @@ class GigaAMTranscriber:
                 return segments, False
 
 
+def transcript_text(segments: list[Segment]) -> str:
+    """Сплошной текст без таймкодов: GigaAM ставит окна по 20 секунд, а не абзацы."""
+    return ' '.join(segment.text.strip() for segment in segments if segment.text.strip())
+
+
 def validate_segments(segments: list[Segment], duration: float):
     last_end = 0.0
     for segment in segments:

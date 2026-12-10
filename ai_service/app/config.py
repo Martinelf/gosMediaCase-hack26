@@ -22,6 +22,8 @@ class Settings:
     chunk_sec: float = 20.0
     process_timeout: int = 180
     max_media_sec: float = 7200
+    transcribe_max_bytes: int = field(default_factory=lambda: int(os.getenv('AI_TRANSCRIBE_MAX_BYTES', str(256 * 1024**2))))
+    transcribe_token: str = field(default_factory=lambda: os.getenv('AI_TRANSCRIBE_TOKEN', ''))
     max_file_bytes: int = 2 * 1024**3
     max_document_chars: int = 250_000
     max_pdf_pages: int = 300
