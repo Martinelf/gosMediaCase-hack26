@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     yandex_api_key: SecretStr = SecretStr('')
     yandex_iam_token: SecretStr = SecretStr('')
     yandex_folder_id: str = ''
+    sber_auth_key: SecretStr = SecretStr('')
+    sber_scope: Literal['GIGACHAT_API_PERS', 'GIGACHAT_API_B2B', 'GIGACHAT_API_CORP'] = 'GIGACHAT_API_PERS'
     vision_model: str = 'qwen3.6-35b-a3b'
     vision_api: Literal['chat_completions', 'responses'] = 'chat_completions'
     vision_max_output_tokens: int = Field(32768, ge=256, le=1_000_000)

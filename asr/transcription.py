@@ -77,7 +77,8 @@ class GigaAMTranscriber:
                 self.package_version = version('gigaam')
                 model = gigaam.load_model(model_source, device=self.settings.asr_device,
                                           fp16_encoder=False,
-                                          download_root=str(download_root))
+                                          download_root=str(download_root),
+                                          language=self.settings.asr_language)
                 # Full-context inference with FP32 weights, without streaming or quantization.
                 model.float()
                 model.cfg.encoder_autocast_dtype = 'float32'

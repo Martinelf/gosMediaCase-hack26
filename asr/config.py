@@ -13,9 +13,9 @@ class Settings:
     ffmpeg: str = field(default_factory=lambda: os.getenv('FFMPEG_BIN', 'ffmpeg'))
     ffprobe: str = field(default_factory=lambda: os.getenv('FFPROBE_BIN', 'ffprobe'))
     asr_enabled: bool = field(default_factory=lambda: enabled('AI_ASR_ENABLED', 'true'))
-    asr_model: str = field(default_factory=lambda: os.getenv('GIGAAM_MODEL', 'v3_e2e_ctc'))
+    asr_model: str = field(default_factory=lambda: os.getenv('GIGAAM_MODEL', 'v4_rnnt'))
     asr_local_only: bool = field(default_factory=lambda: enabled('GIGAAM_LOCAL_ONLY', 'true'))
-    asr_device: str = field(default_factory=lambda: os.getenv('GIGAAM_DEVICE', 'cpu'))
+    asr_device: str = field(default_factory=lambda: os.getenv('GIGAAM_DEVICE', 'cuda'))
     asr_language: str = field(default_factory=lambda: os.getenv('GIGAAM_LANGUAGE', 'ru'))
     chunk_sec: float = field(default_factory=lambda: float(os.getenv('GIGAAM_CHUNK_SECONDS', '29')))
     process_timeout: int = 180

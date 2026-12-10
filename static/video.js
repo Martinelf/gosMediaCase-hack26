@@ -2,6 +2,7 @@
 const v = id => document.getElementById(id);
 let videoFile = null, videoUrl = null, videoResult = null, videoBusy = false, videoJob = null;
 let videoController = null, videoMaxMb = 1024, videoMaxDuration = 600, videoTimeout = 14460000;
+let sberConfigured = false, compareBusy = false;
 function videoError(text) { v('video-error').textContent=text; v('video-error').hidden=false; }
 function vn(tag, text, cls) { const el=document.createElement(tag); el.textContent=text; if(cls)el.className=cls; return el; }
 function videoHeaders() { const token=v('video-token').value; return token ? {Authorization:`Bearer ${token}`} : {}; }
@@ -44,23 +45,62 @@ function renderVideo(data) {
   }));
   renderTranscript(data.transcription);
   v('video-result').hidden=false;v('video-empty').hidden=true;}
+function renderComparisons(rows) {
+  const section=v('model-comparison');
+  if(!rows?.length){section.hidden=true;return;}
+  v('video-empty').hidden=true;
+  const comparisonId=rows[0].comparison_id;
+  const run=rows.filter(row=>row.comparison_id===comparisonId);
+  v('comparison-meta').textContent=`${run[0].video_name} · ${run[0].created_at} · ${new Set(run.map(row=>row.interval_index)).size} интервалов · сохранено локально`;
+  v('comparison-rows').replaceChildren(...run.map(row=>{
+    const tr=document.createElement('tr');
+    const interval=`${row.start_seconds.toFixed(2)}–${row.end_seconds.toFixed(2)} с`;
+    const cells=[interval,row.model_name,row.status==='success'?'Готово':row.status==='unsupported'?'Vision не заявлен':'Ошибка',
+      row.duration_ms==null?'—':`${(row.duration_ms/1000).toFixed(1)} с`,
+      `${row.input_tokens??'—'} / ${row.output_tokens??'—'}`];
+    for(const text of cells)tr.append(vn('td',text));
+    const output=vn('td','');
+    output.append(vn('pre',row.response||row.error||'Нет ответа','model-response-text'));
+    tr.append(output);return tr;
+  }));
+  section.hidden=false;
+}
+async function compareSber() {
+  if(!videoFile || !sberConfigured || compareBusy || videoBusy)return;
+  compareBusy=true;v('compare-sber').disabled=true;v('video-file').disabled=true;v('video-analyze').disabled=true;
+  v('compare-status').textContent='Выбираем те же кадры и отправляем запросы четырём моделям. Это может занять несколько минут…';
+  try{
+    const url=`/api/model-comparisons?${new URLSearchParams({name:videoFile.name})}`;
+    const types=['video/mp4','video/quicktime','video/webm','video/x-matroska'];
+    const response=await fetch(url,{method:'POST',headers:{...videoHeaders(),'Content-Type':types.includes(videoFile.type)?videoFile.type:'application/octet-stream'},body:videoFile});
+    const data=await videoJson(response);
+    renderComparisons(data.results);
+    const failed=data.results.filter(row=>row.status==='error').length;
+    const unsupported=data.results.filter(row=>row.status==='unsupported').length;
+    v('compare-status').textContent=`Сравнение завершено: ${data.intervals} интервалов, ${failed} ошибок, ${unsupported} моделей без заявленного Vision.`;
+  }catch(error){v('compare-status').textContent=error.message;}
+  finally{
+    compareBusy=false;v('video-file').disabled=false;v('video-analyze').disabled=!videoFile || v('video-preview').duration>videoMaxDuration+.01;
+    v('compare-sber').disabled=!videoFile || !sberConfigured;
+  }
+}
 v('video-file').addEventListener('change',()=>{
-  if(videoBusy)return;
+  if(videoBusy||compareBusy)return;
   const file=v('video-file').files[0];if(!file)return;
   if(!/\.(mp4|mov|webm|mkv)$/i.test(file.name))return videoError('Выберите MP4, MOV, WEBM или MKV.');
   if(file.size>videoMaxMb*1024*1024)return videoError(`Видео должно быть не больше ${videoMaxMb} МБ.`);
-  videoFile=file;videoResult=null;videoJob=null;
+  videoFile=file;videoResult=null;videoJob=null;v('compare-status').textContent='';
   if(videoUrl)URL.revokeObjectURL(videoUrl);
   videoUrl=URL.createObjectURL(file);v('video-preview').src=videoUrl;v('video-preview').hidden=false;
-  v('video-analyze').disabled=false;v('video-error').hidden=true;v('video-result').hidden=true;v('video-empty').hidden=false;
+  v('video-analyze').disabled=false;v('compare-sber').disabled=!sberConfigured;v('video-error').hidden=true;v('video-result').hidden=true;v('video-empty').hidden=false;v('model-comparison').hidden=true;
   v('video-file-info').textContent=`${file.name} · ${(file.size/1024/1024).toFixed(1)} МБ`;
 });
 v('video-preview').addEventListener('loadedmetadata',()=>{
-  if(v('video-preview').duration>videoMaxDuration+.01){v('video-analyze').disabled=true;videoError('Видео должно быть не длиннее 10 минут.');}
+  if(v('video-preview').duration>videoMaxDuration+.01){v('video-analyze').disabled=true;v('compare-sber').disabled=true;videoError('Видео должно быть не длиннее 10 минут.');}
 });
 async function analyzeVideo(){
   if(!videoFile || videoBusy)return;
-  videoBusy=true;videoJob=null;v('video-analyze').disabled=true;v('video-file').disabled=true;v('video-token').disabled=true;
+  videoBusy=true;videoJob=null;v('video-analyze').disabled=true;v('compare-sber').disabled=true;v('video-file').disabled=true;v('video-token').disabled=true;
   v('video-error').hidden=true;v('video-result').hidden=true;v('video-empty').hidden=true;v('video-processing').hidden=false;v('video-cancel').hidden=false;
   v('video-phase').textContent='Загружаем видео…';v('video-progress-text').textContent='';v('video-progress').removeAttribute('value');
   videoController=new AbortController();const timer=setTimeout(()=>videoController.abort(),videoTimeout);
@@ -84,10 +124,11 @@ async function analyzeVideo(){
     videoError(error.name==='AbortError'?'Обработка остановлена или истекло время ожидания.':error.message);
   }finally{
     clearTimeout(timer);videoBusy=false;videoController=null;v('video-processing').hidden=true;v('video-cancel').hidden=true;
-    v('video-analyze').disabled=!videoFile || v('video-preview').duration>videoMaxDuration+.01;v('video-file').disabled=false;v('video-token').disabled=false;
+    v('video-analyze').disabled=!videoFile || v('video-preview').duration>videoMaxDuration+.01;v('compare-sber').disabled=!videoFile || !sberConfigured;v('video-file').disabled=false;v('video-token').disabled=false;
   }
 }
 v('video-analyze').addEventListener('click',analyzeVideo);
+v('compare-sber').addEventListener('click',compareSber);
 v('video-cancel').addEventListener('click',()=>videoController?.abort());
 async function downloadVideo(key, fallbackName){
   const url=videoResult?.files?.[key];
@@ -109,7 +150,11 @@ window.addEventListener('pagehide',()=>{if(videoBusy && videoJob)fetch(`/api/vid
 fetch('/health/ready').then(r=>r.json()).then(data=>{
   videoMaxMb=data.video_max_upload_mb || videoMaxMb;videoMaxDuration=data.video_max_duration_seconds || videoMaxDuration;
   videoTimeout=(data.request_timeout_seconds+60)*1000 || videoTimeout;
+  sberConfigured=Boolean(data.sber_configured);
+  v('compare-sber').disabled=!videoFile || !sberConfigured;
+  v('compare-sber').title=sberConfigured?'':'Добавьте SBER_AUTH_KEY в .env';
   v('video-file-info').textContent=`До ${Math.floor(videoMaxDuration/60)} минут · до ${videoMaxMb} МБ`;
   v('video-connection').textContent=!data.video_available?'○ Нужен FFmpeg':!data.configured?'○ Нужен API-ключ':data.transcription_enabled===false?'● Без расшифровки речи':'● Сервис настроен';
   if(!data.video_available)videoError('Для обработки видео на сервере нужны FFmpeg и ffprobe.');
+  fetch('/api/model-comparisons',{headers:videoHeaders()}).then(r=>r.json()).then(data=>renderComparisons(data.results));
 }).catch(()=>{v('video-connection').textContent='○ Сервис недоступен';});

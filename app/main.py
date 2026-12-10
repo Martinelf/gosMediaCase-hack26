@@ -22,6 +22,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
         configure_logging(settings)
         client = http or httpx.AsyncClient(follow_redirects=False)
         upstream = provider or YandexProvider(settings, client)
+        app.state.http_client = client
         app.state.video_jobs = VideoJobs(settings, upstream, client)
         try:
             yield
@@ -69,6 +70,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
     async def ready():
         configured = settings.configured or provider is not None
         return JSONResponse({'configured': configured, 'credentials_verified': False,
+            'sber_configured': bool(settings.sber_auth_key.get_secret_value()),
             'video_available': media_ready(settings),
             'video_max_upload_mb': settings.video_max_upload_mb,
             'video_max_duration_seconds': settings.video_max_duration_seconds,
@@ -79,6 +81,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
     @app.get('/api/config')
     async def public_config():
         return {'configured': settings.configured or provider is not None,
+                'sber_configured': bool(settings.sber_auth_key.get_secret_value()),
                 'transcription': settings.asr_enabled,
                 'video_max_upload_mb': settings.video_max_upload_mb,
                 'video_max_duration_seconds': settings.video_max_duration_seconds}
