@@ -14,10 +14,14 @@ function renderTranscript(transcription) {
   const ready=transcription.status==='success';
   if(ready){
     v('video-transcript-meta').textContent=`${transcription.segments.length} фрагментов · ${transcription.model || 'GigaAM'} · ${transcription.device || 'cpu'}${transcription.cached ? ' · из кеша' : ''} · ${(transcription.processing_time_ms/1000).toFixed(1)} с`;
-    v('video-transcript-text').textContent=transcription.timeline;
+    v('video-transcript-text').textContent=transcription.text || transcription.timeline;
+    v('video-transcript-timeline').textContent=transcription.timeline || '';
+    v('video-transcript-timecodes').hidden=!transcription.timeline;
   } else {
     v('video-transcript-meta').textContent='Расшифровки речи нет';
     v('video-transcript-text').textContent='';
+    v('video-transcript-timeline').textContent='';
+    v('video-transcript-timecodes').hidden=true;
   }
   v('video-download-transcript').disabled=!ready;
   v('video-download-transcript-json').disabled=!ready;

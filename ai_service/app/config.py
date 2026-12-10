@@ -18,8 +18,10 @@ class Settings:
     soffice: str = field(default_factory=lambda: os.getenv('SOFFICE_BIN', 'soffice'))
     asr_enabled: bool = field(default_factory=lambda: enabled('AI_ASR_ENABLED', 'true'))
     asr_model: str = field(default_factory=lambda: os.getenv('GIGAAM_MODEL', 'v3_e2e_ctc'))
+    asr_local_only: bool = field(default_factory=lambda: enabled('GIGAAM_LOCAL_ONLY', 'true'))
     asr_device: str = field(default_factory=lambda: os.getenv('GIGAAM_DEVICE', 'cpu'))
-    chunk_sec: float = 20.0
+    asr_language: str = field(default_factory=lambda: os.getenv('GIGAAM_LANGUAGE', 'ru'))
+    chunk_sec: float = field(default_factory=lambda: float(os.getenv('GIGAAM_CHUNK_SECONDS', '29')))
     process_timeout: int = 180
     max_media_sec: float = 7200
     transcribe_max_bytes: int = field(default_factory=lambda: int(os.getenv('AI_TRANSCRIBE_MAX_BYTES', str(256 * 1024**2))))

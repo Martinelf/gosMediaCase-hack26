@@ -13,11 +13,12 @@ const elements=new Map();const document={getElementById(id){if(!elements.has(id)
 const context=vm.createContext({document,window:{addEventListener(){}},fetch:()=>new Promise(()=>{}),console});
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../static/video.js'),'utf8'),context);
 const text='<img src=x onerror=alert(1)>\n'+ 'Полное описание. '.repeat(1000);
+const transcriptText='<img src=x onerror=alert(1)>\n'+ 'Повтор. Повтор.\n'.repeat(6000)+'КОНЕЦ ПОЛНОЙ РАСШИФРОВКИ';
 context.data={status:'partial',duration_seconds:45,sampled_frames:9,scene_changes:2,provider_calls:2,processing_time_ms:1000,
   warnings:['Нет аудио'],segments:[{start:'00:00',end:'00:20',start_seconds:0,description:text,warning:'Непроверенный ответ',raw_response:text},
   {start:'00:20',end:'00:45',start_seconds:20,description:'В кадре помещение.',raw_response:'{ raw original }'}],
   transcription:{status:'success',model:'v3_e2e_ctc',device:'cpu',cached:false,processing_time_ms:1200,warnings:['Таймкоды — границы окон.'],
-    text:'Проверка связи.',timeline:'[00:00–00:10] Проверка связи.',
+    text:transcriptText,timeline:'[00:00–00:10] Проверка связи.',
     segments:[{start:'00:00',end:'00:10',start_seconds:0,end_seconds:10,text:'Проверка связи.'}]},
   files:{description_md:'/api/videos/x/description?format=md',transcript_txt:'/api/videos/x/transcript?format=txt'}};
 vm.runInContext('renderVideo(data)',context);
@@ -29,7 +30,10 @@ assert.equal(document.getElementById('video-result').hidden,false);
 assert.equal(segments[1].children[2].children[1].textContent,'{ raw original }');
 // Транскрипт — отдельный блок и отдельные файлы, речь не подмешивается в описание.
 assert.equal(document.getElementById('video-transcript').hidden,false);
-assert.equal(document.getElementById('video-transcript-text').textContent,'[00:00–00:10] Проверка связи.');
+assert.equal(document.getElementById('video-transcript-text').textContent,transcriptText);
+assert.equal(document.getElementById('video-transcript-text').children.length,0);
+assert.equal(document.getElementById('video-transcript-timeline').textContent,'[00:00–00:10] Проверка связи.');
+assert.equal(document.getElementById('video-transcript-timecodes').hidden,false);
 assert.match(document.getElementById('video-transcript-meta').textContent,/v3_e2e_ctc/);
 assert.equal(document.getElementById('video-download-transcript').disabled,false);
 assert.equal(document.getElementById('video-download-transcript-json').disabled,false);
@@ -38,6 +42,8 @@ context.data={...context.data,segments:[],
 vm.runInContext('renderVideo(data)',context);
 assert.equal(document.getElementById('video-segments').children.length,0);
 assert.equal(document.getElementById('video-transcript-text').textContent,'');
+assert.equal(document.getElementById('video-transcript-timeline').textContent,'');
+assert.equal(document.getElementById('video-transcript-timecodes').hidden,true);
 assert.equal(document.getElementById('video-download-transcript').disabled,true);
 assert.equal(document.getElementById('video-transcript-meta').textContent,'Расшифровки речи нет');
 console.log('Video render: passed (timecodes, seek, untruncated safe text, raw fallback, transcript block and reset).');

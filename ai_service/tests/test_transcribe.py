@@ -95,6 +95,18 @@ def test_transcribe_rejects_empty_and_oversized_bodies(app):
     assert big.value.status_code == 413
 
 
+def test_transcribe_keeps_long_text_and_repeated_phrases_through_last_audio_window(app):
+    model = Model('Повтор. Повтор. ' * 5000 + 'КОНЕЦ ПОЛНОЙ РАСШИФРОВКИ')
+    app.state.service.asr.model = model
+    app.state.service.settings.chunk_sec = 1
+    response = call(app, '/transcribe', FakeRequest([wav_bytes(2.5)]))
+    assert model.calls > 1
+    assert len(response.segments) == model.calls
+    assert response.segments[-1].end == pytest.approx(2.5)
+    assert response.text == ' '.join([model.text] * model.calls)
+    assert response.text.endswith('КОНЕЦ ПОЛНОЙ РАСШИФРОВКИ')
+
+
 def test_transcribe_requires_service_token(app):
     app.state.service.settings.transcribe_token = 'service-secret'
     with pytest.raises(HTTPException) as denied:

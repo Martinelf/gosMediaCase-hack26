@@ -13,7 +13,10 @@ services:
       HF_HOME: /cache/huggingface
       AI_ASR_ENABLED: ${AI_ASR_ENABLED:-true}
       GIGAAM_MODEL: ${GIGAAM_MODEL:-v3_e2e_ctc}
+      GIGAAM_LOCAL_ONLY: ${GIGAAM_LOCAL_ONLY:-true}
       GIGAAM_DEVICE: ${GIGAAM_DEVICE:-cpu}
+      GIGAAM_LANGUAGE: ${GIGAAM_LANGUAGE:-ru}
+      GIGAAM_CHUNK_SECONDS: ${GIGAAM_CHUNK_SECONDS:-29}
     volumes:
       - ./storage:/storage:ro
       - ai-cache:/cache

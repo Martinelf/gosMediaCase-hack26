@@ -68,6 +68,7 @@ class AnalysisService:
             raise ProcessingError('В файле нет аудиодорожки — распознавать нечего.')
         segments, cached = self.asr.transcribe(path, info)
         return TranscribeResponse(model=self.settings.asr_model, device=self.settings.asr_device,
+                                  language=self.settings.asr_language,
                                   duration_sec=info.duration_sec, segments=segments,
                                   text=transcript_text(segments), cached=cached,
                                   warnings=[] if segments else ['Речь не распознана: в аудио нет различимой речи.'])
@@ -87,7 +88,7 @@ class AnalysisService:
         try:
             segments, cached = self.asr.transcribe(path, info)
             checks.append(Check(name='transcription', status='passed' if segments else 'review',
-                actual='cache' if cached else 'GigaAM', reason='Таймкоды обозначают реальные окна аудио до 20 секунд, а не точное начало цитаты. Анализируется только звук.'))
+                actual='cache' if cached else 'GigaAM', reason='Таймкоды обозначают окна распознавания с границами преимущественно в паузах, а не точное начало цитаты. Анализируется только звук.'))
             semantic, semantic_checks = analyze_semantics(self.llm, request, segments)
             checks.extend(semantic_checks)
             return AnalyzeResponse(status=overall(checks), duration_sec=info.duration_sec, topic=semantic.topic,

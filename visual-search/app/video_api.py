@@ -84,13 +84,13 @@ def register_video_routes(app, settings, configured):
 
     @app.get('/api/videos/{job_id}/transcript')
     async def download_transcript(job_id: str, request: Request, format: str = 'txt'):
-        """Транскрипт речи всего ролика отдельным файлом: TXT с таймкодами или JSON."""
+        """Полная речь всего ролика: TXT без сокращений или JSON с таймкодами."""
         if format not in {'txt', 'json'}:
             raise HTTPException(422, 'format: txt или json.')
         transcript = finished(job_id, request).transcription
         if format == 'json':
             return file_response(transcript.model_dump_json(indent=2), 'application/json', 'video-transcript.json')
-        text = transcript.timeline or '\n'.join(transcript.warnings) or 'Транскрипт пуст.'
+        text = transcript.text or transcript.timeline or '\n'.join(transcript.warnings) or 'Транскрипт пуст.'
         return file_response(text + '\n', 'text/plain; charset=utf-8', 'video-transcript.txt')
 
 

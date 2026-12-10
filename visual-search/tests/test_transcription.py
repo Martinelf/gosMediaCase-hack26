@@ -66,6 +66,15 @@ def test_build_transcript_marks_silence_and_rejects_broken_payload():
         build_transcript({'segments': ['строка вместо объекта']}, INFO, 1)
 
 
+def test_full_upstream_text_is_preserved_even_if_timed_segments_differ_or_are_missing():
+    full = 'Повтор. Повтор.\n' * 6000 + 'КОНЕЦ ПОЛНОЙ РАСШИФРОВКИ'
+    transcript = build_transcript({**PAYLOAD, 'text': full}, INFO, 1)
+    assert transcript.text == full
+    without_times = build_transcript({'segments': [], 'text': full}, INFO, 1)
+    assert without_times.status == 'success' and without_times.text == full
+    assert without_times.timeline == ''
+
+
 def test_transcribe_video_streams_extracted_audio_with_token(tmp_path):
     needs_ffmpeg()
     directory, source = tmp_path / 'job', tmp_path / 'clip.mp4'
@@ -135,6 +144,7 @@ def test_video_job_produces_description_and_separate_transcript_files(settings, 
     needs_ffmpeg()
     clip = clip_with_audio(tmp_path / 'clip.mp4')
     asr_calls = []
+    full_text = 'Повтор. Повтор.\n' * 6000 + 'КОНЕЦ ПОЛНОЙ РАСШИФРОВКИ'
 
     async def describe(frames, start, end, budget):
         budget.consume()
@@ -143,7 +153,7 @@ def test_video_job_produces_description_and_separate_transcript_files(settings, 
 
     def asr(request):
         asr_calls.append(request.url.path)
-        return httpx.Response(200, json=PAYLOAD)
+        return httpx.Response(200, json={**PAYLOAD, 'text': full_text})
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(asr)) as asr_client:
@@ -174,8 +184,10 @@ def test_video_job_produces_description_and_separate_transcript_files(settings, 
         assert bodies['description_md'].startswith('**00:00')
         description_json = json.loads(bodies['description_json'])
         assert 'transcription' not in description_json and description_json['segments']
-        assert bodies['transcript_txt'].startswith('[00:00') and 'Первый фрагмент' in bodies['transcript_txt']
-        assert json.loads(bodies['transcript_json'])['status'] == 'success'
+        assert result['transcription']['text'] == full_text
+        assert bodies['transcript_txt'] == full_text + '\n'
+        transcript_json = json.loads(bodies['transcript_json'])
+        assert transcript_json['status'] == 'success' and transcript_json['text'] == full_text
         for key in ('description_md', 'transcript_txt', 'transcript_json'):
             assert responses[key].headers['content-type'].startswith(('text/', 'application/json'))
             assert 'attachment' in responses[key].headers['content-disposition']
