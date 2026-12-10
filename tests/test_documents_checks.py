@@ -274,3 +274,40 @@ def test_scan_needs_review_blocks_positive_engine_verdict():
         media=[{'file_id':'f','relative_path':'1/01.mp4','status':'success','duration_seconds':70}],
         matches=[{'file_id':'f','row_id':'r','confirmed':True,'status':'confirmed'}], year=2026,month=4))
     assert not any(c.status in {'passed','failed'} for c in result)
+
+
+def test_ocr_forbidden_reports_permissions_without_secret():
+    import io
+    from PIL import Image
+    from app.documents.ocr import OcrError
+    stream=io.BytesIO();Image.new('RGB',(10,10)).save(stream,format='PNG')
+    def handler(request):
+        return httpx.Response(403,json={'error':{'message':'Permission denied'}},headers={'x-request-id':'request-123'})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        try:
+            recognize_page(stream.getvalue(),folder_id='folder',api_key='never-print-this',client=client)
+        except OcrError as error:
+            assert error.code == 'ocr_access_denied'
+            assert error.request_id == 'request-123'
+            assert 'ai.vision.user' in str(error)
+            assert 'never-print-this' not in str(error)
+        else:
+            raise AssertionError('403 must not be successful')
+
+
+def test_ocr_acceptance_stops_after_access_denied(tmp_path,monkeypatch,settings):
+    from app.documents import ocr_check
+    from app.documents.ocr import OcrError
+    for folder in ('1 (1)','2 (1)','3 (1)'):
+        p=tmp_path/'materials'/folder/'scan.pdf';p.parent.mkdir(parents=True);p.write_bytes(b'pdf')
+    calls=[]
+    def deny(*args,**kwargs):
+        calls.append(args[0]);raise OcrError('ocr_access_denied','Permission denied',http_status=403)
+    monkeypatch.setattr(ocr_check,'Settings',lambda **kwargs:settings)
+    monkeypatch.setattr(ocr_check,'configure_logging',lambda settings:None)
+    monkeypatch.setattr(ocr_check,'recognize_pdf_page',deny)
+    monkeypatch.setattr(ocr_check,'process_document',lambda *args,**kwargs: (_ for _ in ()).throw(AssertionError('must stop')))
+    result=ocr_check.run(env_file=tmp_path/'.env',materials=tmp_path/'materials',output=tmp_path/'output')
+    assert result['status']=='blocked'
+    assert len(calls)==1
+    assert 'test-only-key' not in (tmp_path/'output'/'ocr-status.json').read_text(encoding='utf-8')

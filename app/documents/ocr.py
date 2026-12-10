@@ -16,9 +16,11 @@ OCR_URL = "https://ai.api.cloud.yandex.net/ocr/v1/recognizeText"
 
 
 class OcrError(RuntimeError):
-    def __init__(self, code: str, message: str, *, http_status: int | None = None):
+    def __init__(self, code: str, message: str, *, http_status: int | None = None,
+                 request_id: str | None = None):
         super().__init__(message)
         self.code, self.http_status = code, http_status
+        self.request_id = request_id
 
 
 def _cache_key(image: bytes, model: str, language_codes: tuple[str, ...]) -> str:
@@ -31,7 +33,7 @@ def _cache_key(image: bytes, model: str, language_codes: tuple[str, ...]) -> str
 def recognize_page(image: bytes, *, folder_id: str, api_key: str = "", iam_token: str = "",
                    model: Literal["page", "table"] = "page", language_codes: tuple[str, ...] = ("ru",),
                    cache_dir: str | Path | None = None, timeout_seconds: float = 90,
-                   max_image_bytes: int = 20 * 1024 * 1024,
+                   max_image_bytes: int = 10 * 1024 * 1024,
                    force: bool = False,
                    client: httpx.Client | None = None) -> dict[str, Any]:
     """Synchronously OCR one rasterized page. Credentials are never returned or logged."""
@@ -75,9 +77,12 @@ def recognize_page(image: bytes, *, folder_id: str, api_key: str = "", iam_token
             session.close()
     if response.is_error:
         # Provider bodies can contain request metadata; avoid forwarding them into user-visible errors.
-        code = 'ocr_access_denied' if response.status_code in (401, 403) else 'ocr_provider_error'
-        raise OcrError(code, f"Yandex Vision вернул HTTP {response.status_code}",
-                       http_status=response.status_code)
+        code = {401: 'ocr_unauthenticated', 403: 'ocr_access_denied',
+                429: 'ocr_rate_limited'}.get(response.status_code, 'ocr_provider_error')
+        message = ('Нет доступа к Vision OCR: проверьте роль ai.vision.user на каталоге и область API-ключа '
+                   'yc.ai.vision.execute или yc.ai.foundationModels.execute') if response.status_code == 403 else f'Yandex Vision вернул HTTP {response.status_code}'
+        request_id = response.headers.get('x-request-id') or response.headers.get('x-server-trace-id')
+        raise OcrError(code, message, http_status=response.status_code, request_id=request_id)
     try:
         raw = response.json()
     except ValueError as exc:
@@ -126,7 +131,7 @@ def recognize_pdf_page(path: str | Path, page_number: int, **kwargs: Any) -> dic
     return recognize_page(image, **kwargs)
 
 
-def recognize_pdf(path: str | Path, *, max_pages: int = 100, max_page_bytes: int = 20 * 1024 * 1024,
+def recognize_pdf(path: str | Path, *, max_pages: int = 100, max_page_bytes: int = 10 * 1024 * 1024,
                   model: Literal["page", "table"] = "table", **kwargs: Any) -> dict[str, Any]:
     """OCR each PDF page independently; individual failures do not hide successful pages."""
     try:

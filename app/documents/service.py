@@ -58,7 +58,9 @@ def process_document(path: str | Path, *, document_id: str | None = None,
                 logger.info('document.ocr_completed', extra={'fields': {'batch_id': batch_id, 'document_id': document['document_id'], 'page': number, 'stage': 'ocr', 'duration_ms': result.get('elapsed_ms'), 'cached': result.get('cached')}})
             except (OcrError, TypeError) as exc:
                 page.update(status='error', method='ocr', error_code=getattr(exc, 'code', 'ocr_not_configured'),
-                            error='Не удалось распознать страницу', needs_review=True)
+                            error=str(exc) if isinstance(exc, OcrError) else 'Не настроены параметры OCR',
+                            http_status=getattr(exc, 'http_status', None),
+                            provider_request_id=getattr(exc, 'request_id', None), needs_review=True)
                 logger.error('document.ocr_failed', extra={'fields': {'batch_id': batch_id, 'document_id': document['document_id'], 'page': number, 'stage': 'ocr', 'http_status': getattr(exc, 'http_status', None), 'error_code': page['error_code']}})
             saved.write_text(json.dumps(page, ensure_ascii=False), encoding='utf-8')
         else:
