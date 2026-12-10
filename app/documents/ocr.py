@@ -75,7 +75,8 @@ def recognize_page(image: bytes, *, folder_id: str, api_key: str = "", iam_token
             session.close()
     if response.is_error:
         # Provider bodies can contain request metadata; avoid forwarding them into user-visible errors.
-        raise OcrError("ocr_provider_error", f"Yandex Vision вернул HTTP {response.status_code}",
+        code = 'ocr_access_denied' if response.status_code in (401, 403) else 'ocr_provider_error'
+        raise OcrError(code, f"Yandex Vision вернул HTTP {response.status_code}",
                        http_status=response.status_code)
     try:
         raw = response.json()

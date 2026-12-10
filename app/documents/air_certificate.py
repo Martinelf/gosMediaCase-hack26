@@ -31,6 +31,26 @@ def _month(text: str) -> int | None:
     return month_number(text)
 
 
+def _broadcasts(dates: str | None, times: str | None, source: dict) -> tuple[str | None, str | None, list[dict]]:
+    raw_dates = [line.strip() for line in (dates or '').splitlines() if line.strip()]
+    time_lines = [line.strip() for line in (times or '').splitlines() if line.strip()]
+    def valid_time(value: str) -> str | None:
+        if not re.fullmatch(r'\d{1,2}:\d{2}', value): return None
+        hour, minute = map(int, value.split(':'))
+        return value if hour < 24 and minute < 60 else None
+    main_time = valid_time(time_lines[0]) if time_lines else None
+    raw_times = [valid_time(line) for line in time_lines[1:]]
+    main_raw = raw_dates[0] if raw_dates and not raw_dates[0].lower().startswith('повтор') else None
+    main = main_raw if main_raw and re.fullmatch(r'\d{2}\.\d{2}\.\d{4}', main_raw) else None
+    repeat_dates = [s for s in raw_dates[1:] if re.fullmatch(r'\d{2}\.\d{2}\.\d{4}', s)]
+    repeated = []
+    for time in raw_times:
+        if time is None: continue
+        repeated.append({'date':repeat_dates[0] if len(repeat_dates) == 1 else None,
+                         'time':time, 'raw': dates or '', 'source':source})
+    return main, main_time, repeated
+
+
 def parse_air_certificate(document: Any) -> dict[str, Any]:
     tables = _tables(document)
     certificate = {"document_id": _meta(document, "document_id"), "month": None,
@@ -46,7 +66,7 @@ def parse_air_certificate(document: Any) -> dict[str, Any]:
         match = re.search(pattern, raw_text, re.I)
         if match and re.search(r'[\w\d]', match[1]) and not re.fullmatch(r'[_ХXхx\s]+', match[1]):
             certificate[field] = match[1].strip()
-    for match in re.finditer(r"(?:за\s+)?([А-Яа-яЁё]+)\s+(20\d{2})", raw_text):
+    for match in re.finditer(r"(?:за|в)\s+([А-Яа-яЁё]+)\s+(20\d{2})", raw_text):
         month = _month(match.group(1))
         if month:
             certificate["month"] = month
@@ -89,6 +109,9 @@ def parse_air_certificate(document: Any) -> dict[str, Any]:
             duration_raw = cell("duration")
             date_raw, time_raw = cell("date"), cell("time")
             theme, fmt = cell("theme"), cell("format")
+            if not fmt and theme:
+                candidate = format_name(theme)
+                fmt = candidate if candidate != theme.strip() else None
             repeat = cell("repeat")
             if num is None and certificate["rows"] and not any([theme, fmt, duration_raw, date_raw, time_raw]):
                 previous = certificate["rows"][-1]
@@ -106,6 +129,11 @@ def parse_air_certificate(document: Any) -> dict[str, Any]:
                 if date_raw or time_raw or repeat:
                     # Preserve the source text without guessing which repeat field it belongs to.
                     previous["continuation"] += "\n" + " | ".join(cells)
+                    previous['date_raw'] = (previous.get('date_raw') or '') + '\n' + (date_raw or '')
+                    previous['time_raw'] = (previous.get('time_raw') or '') + '\n' + (time_raw or '')
+                    main_date, main_time, broadcasts = _broadcasts(previous['date_raw'], previous['time_raw'],
+                        _source(document, int(table.get('page', 1)), ' | '.join(cells), row=row_idx + 1))
+                    previous.update(main_air_date=main_date, main_air_time=main_time, repeats=broadcasts)
                 previous.setdefault("continuation_sources", []).append(
                     _source(document, int(table.get("page", 1)), " | ".join(cells), row=row_idx + 1))
                 continue
@@ -118,6 +146,14 @@ def parse_air_certificate(document: Any) -> dict[str, Any]:
                       "duration_raw": duration_raw, "main_air_date": date_raw,
                       "main_air_time": time_raw, "repeats": [], "page": table.get("page", 1),
                       "row": row_idx + 1, "raw_cells": cells, "continuation": ""}
+            result.update(date_raw=date_raw, time_raw=time_raw)
+            if date_raw and ('\n' in date_raw or time_raw and '\n' in time_raw):
+                main_date, main_time, broadcasts = _broadcasts(date_raw, time_raw,
+                    _source(document, int(result['page']), ' | '.join(cells), row=row_idx + 1))
+                result.update(main_air_date=main_date, main_air_time=main_time, repeats=broadcasts)
+            if table.get('needs_review'):
+                result['needs_review'] = True
+                result.setdefault('warnings', []).append('Существующий текстовый слой требует сверки с изображением')
             if repeat:
                 result["repeats"] = [{"raw": part.strip(), "date": None, "time": None}
                                      for part in re.split(r"\n|;|,(?=\s*\d)", repeat) if part.strip()]
@@ -138,4 +174,7 @@ def parse_air_certificate(document: Any) -> dict[str, Any]:
                     document, int(table.get("page", 1)), joined, row=row_idx + 1)})
     if not certificate["rows"]:
         certificate["warnings"].append("Строки эфирной справки не удалось уверенно извлечь из таблиц")
+    if any(t.get('needs_review') for t in tables):
+        certificate['requires_review'] = True
+        certificate['warnings'].append('Разбор по существующему текстовому слою: подтвердите сомнительные значения по страницам')
     return certificate

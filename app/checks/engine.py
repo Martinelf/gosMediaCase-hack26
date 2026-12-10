@@ -17,7 +17,7 @@ async def check_media_package(*, project: ProjectCriteria | dict, certificate: A
     links = [MaterialMatch.model_validate(m).model_dump() for m in matches]
     result = check_package(project=p, certificate=c, media=files, matches=links, year=year, month=month,
                            complete_upload=complete_upload, tolerance_seconds=tolerance_seconds)
-    if p.get('incomplete') or c.get('incomplete'):
+    if p.get('incomplete') or c.get('incomplete') or c.get('requires_review'):
         for check in result:
             if check['status'] in {'passed', 'failed'}:
                 check['status'] = 'needs_review'

@@ -67,6 +67,14 @@ def process_document(path: str | Path, *, document_id: str | None = None,
         tables.extend(page.get('tables', []))
     document.update(pages=pages, tables=tables, text='\n\n'.join(p.get('text', '') for p in pages),
                     status='partial' if any(p.get('status') == 'error' for p in pages) else 'success')
+    if table_document and document['status'] == 'partial':
+        from .layout import certificate_word_tables
+        layout_tables = certificate_word_tables(path)
+        if layout_tables:
+            failed_pages = {p['page'] for p in pages if p.get('status') == 'error'}
+            document['tables'] = [t for t in tables if t.get('page') not in failed_pages] + [
+                t for t in layout_tables if t['page'] in failed_pages]
+            document['warnings'].append('OCR не выполнен: использован существующий текстовый слой с координатами; требуется ручная сверка')
     document['extraction'] = parse_air_certificate(document) if table_document else extract_project_criteria(document)
     if document['status'] == 'partial':
         document['extraction'].setdefault('warnings', []).append('Не все страницы распознаны; извлечение неполно')

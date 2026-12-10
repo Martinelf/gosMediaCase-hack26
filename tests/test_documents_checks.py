@@ -232,3 +232,45 @@ def test_engine_contract_and_incomplete_document():
         matches=[{'file_id': 'f', 'row_id': 'r', 'confirmed': True, 'status': 'confirmed'}], year=2026, month=4))
     assert not any(c.status in {'passed', 'failed'} for c in result)
     assert any(c.check_id == 'regulation_placeholder' and c.status == 'not_run' for c in result)
+
+
+def test_real_certificate_regressions():
+    import json
+    from pathlib import Path
+    expected_durations = {
+        '1': [184,167,187,70,156,149,203,681,91,215,102,114,143],
+        '2': [222,93,149,177,70,83,157,767,154,137,170,251,738,103],
+        '3': [160,193,74,155,148,162,145,159,186,85,174],
+    }
+    for key in ('1','2','3'):
+        fixture = json.loads((Path(__file__).parent/'fixtures'/'air_certificates'/f'{key}.json').read_text(encoding='utf-8'))
+        result = parse_air_certificate(fixture['document'])
+        assert len(result['rows']) == fixture['expected_count']
+        assert result['month'] == fixture['expected_month']
+        assert result['year'] == 2026
+        assert [r['row_number'] for r in result['rows']] == list(range(1,fixture['expected_count']+1))
+        assert [r['duration_seconds'] for r in result['rows']] == expected_durations[key]
+        assert all(len(r['repeats']) == 2 for r in result['rows'])
+        row7=result['rows'][6]
+        assert row7['continuation_sources'][0]['page'] == 2
+        assert row7['source']['page'] == 1
+        assert row7['needs_review']
+        assert result['agreement'] is None
+    assert parse_air_certificate(json.loads((Path(__file__).parent/'fixtures'/'air_certificates'/'1.json').read_text(encoding='utf-8'))['document'])['rows'][0]['main_air_date'] is None
+
+
+def test_damaged_main_time_does_not_promote_repeat_to_main():
+    from app.documents.air_certificate import _broadcasts
+    main_date, main_time, repeated = _broadcasts('04.09.2026\nПовтор\n05.09.2026', 'i9:00\n07:00\n12:00', {})
+    assert main_time is None
+    assert [r['time'] for r in repeated] == ['07:00','12:00']
+
+
+def test_scan_needs_review_blocks_positive_engine_verdict():
+    import asyncio
+    from app.checks.engine import check_media_package
+    result = asyncio.run(check_media_package(project={'document_id':'p','formats':{'Сюжет':{'minimum_duration_seconds':70}}},
+        certificate={'document_id':'c','requires_review':True,'rows':[{'row_id':'r','row_number':1,'format':'Сюжет','duration_seconds':70}]},
+        media=[{'file_id':'f','relative_path':'1/01.mp4','status':'success','duration_seconds':70}],
+        matches=[{'file_id':'f','row_id':'r','confirmed':True,'status':'confirmed'}], year=2026,month=4))
+    assert not any(c.status in {'passed','failed'} for c in result)
