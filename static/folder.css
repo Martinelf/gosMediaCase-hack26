@@ -1,48 +1,25 @@
-/* ───────────── Проверка сюжетов: интерфейс ───────────── */
+/* ───────────── Проверка сюжетов: палитра «Федерация» ───────────── */
 :root {
-  --bg: #EBDCCD;
-  --surface: #F7EFE4;
-  --surface-2: #E4CEBC;
-  --line: #DD7947;
+  --bg: #F6EEE3;
+  --surface: #EBDCCD;
+  --surface-2: #F6EEE3;
+  --line: rgba(158, 56, 44, .22);
   --ink: #382925;
-  --muted: #382925;
+  --muted: rgba(56, 41, 37, .74);
   --brand: #9E382C;
-  --brand-ink: #FFFBF6;
-  --brand-soft: #F2D7C7;
+  --brand-ink: #F6EEE3;
+  --brand-soft: rgba(221, 121, 71, .18);
   --accent: #DD7947;
   --green: #2B6E3F;
-  --green-soft: #DFECE0;
-  --yellow: #9E5918;
-  --yellow-soft: #FCE5C8;
+  --green-soft: #DCEBD9;
+  --yellow: #B85D19;
+  --yellow-soft: #F7DFC4;
   --red: #9E382C;
-  --red-soft: #F5D4CE;
-  --shadow: 0 1px 2px rgba(56, 41, 37, .08), 0 6px 20px rgba(56, 41, 37, .08);
+  --red-soft: #F2D2CC;
+  --shadow: 0 1px 2px rgba(56, 41, 37, .06), 0 6px 20px rgba(56, 41, 37, .06);
   --radius: 14px;
-  --focus: 0 0 0 3px rgba(158, 56, 44, .35);
-  color-scheme: light dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1B1311;
-    --surface: #251B18;
-    --surface-2: #31231F;
-    --line: #47342E;
-    --ink: #F6EEE3;
-    --muted: #C2AFA4;
-    --brand: #DD7947;
-    --brand-ink: #1B1311;
-    --brand-soft: #3D2720;
-    --accent: #E68E62;
-    --green: #5EC27A;
-    --green-soft: #1B3322;
-    --yellow: #F0B45A;
-    --yellow-soft: #3B2B14;
-    --red: #EB7063;
-    --red-soft: #3D1F1C;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .45), 0 8px 24px rgba(0, 0, 0, .35);
-    --focus: 0 0 0 3px rgba(221, 121, 71, .45);
-  }
+  --focus: 0 0 0 3px rgba(158, 56, 44, .28);
+  color-scheme: light;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -70,8 +47,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 /* ───────────── Верхняя панель ───────────── */
 .topbar {
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 20px;
-  padding: 12px clamp(16px, 3vw, 40px); background: color-mix(in srgb, #EBDCCD 90%, #DD7947 10%);
-  backdrop-filter: blur(10px); border-bottom: 1.5px solid #DD7947;
+  padding: 12px clamp(16px, 3vw, 40px); background: color-mix(in srgb, #F6EEE3 92%, #EBDCCD 8%);
+  backdrop-filter: blur(10px); border-bottom: 1.5px solid #9E382C;
 }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; letter-spacing: -.2px; }
 .brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--brand); color: var(--brand-ink); font-size: 13px; }
@@ -101,7 +78,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .lead { margin-top: 4px; color: var(--muted); font-size: 14px; }
 .step { border: 0; padding: 0; margin: 0; min-width: 0; }
 .step h2, .step legend { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 650; margin-bottom: 10px; padding: 0; }
-.step-num { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #DD7947; color: #FFFBF6; font-size: 12px; font-weight: 700; }
+.step-num { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #DD7947; color: #F6EEE3; font-size: 12px; font-weight: 700; }
 
 /* Загрузка папки */
 .dropzone {
@@ -218,7 +195,7 @@ input[type="password"] { width: 100%; padding: 9px 11px; border: 1px solid var(-
 .filter { display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; }
 .filter b { font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; }
 .filter:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); }
-.filter.is-active { background: #9E382C; color: #FFFBF6; border-color: #9E382C; }
+.filter.is-active { background: #9E382C; color: #F6EEE3; border-color: #9E382C; }
 .filter.is-active b { color: inherit; opacity: .75; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
 .dot-green { background: var(--green); } .dot-yellow { background: var(--yellow); } .dot-red { background: var(--red); }
