@@ -1,7 +1,8 @@
 import asyncio
+import json
 from pathlib import Path
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
 from starlette.requests import ClientDisconnect
 
 from .logging_config import logger
@@ -59,3 +60,40 @@ def register_video_routes(app, settings, configured):
         if not job:
             raise HTTPException(404, 'Задача не найдена или срок хранения результата истёк.')
         return await app.state.video_jobs.cancel(job)
+
+    def finished(job_id: str, request: Request):
+        job = app.state.video_jobs.get(job_id, request.state.principal)
+        if not job:
+            raise HTTPException(404, 'Задача не найдена или срок хранения результата истёк.')
+        if not job.result:
+            raise HTTPException(409, 'Результат ещё не готов.')
+        return job.result
+
+    @app.get('/api/videos/{job_id}/description')
+    async def download_description(job_id: str, request: Request, format: str = 'md'):
+        """Описание по интервалам отдельным файлом: Markdown или JSON."""
+        if format not in {'md', 'json'}:
+            raise HTTPException(422, 'format: md или json.')
+        result = finished(job_id, request)
+        if format == 'md':
+            content = result.description + '\n'
+            return file_response(content, 'text/markdown; charset=utf-8', 'video-description.md')
+        payload = result.model_dump(mode='json', exclude={'transcription', 'files'})
+        return file_response(json.dumps(payload, ensure_ascii=False, indent=2), 'application/json',
+                             'video-description.json')
+
+    @app.get('/api/videos/{job_id}/transcript')
+    async def download_transcript(job_id: str, request: Request, format: str = 'txt'):
+        """Транскрипт речи всего ролика отдельным файлом: TXT с таймкодами или JSON."""
+        if format not in {'txt', 'json'}:
+            raise HTTPException(422, 'format: txt или json.')
+        transcript = finished(job_id, request).transcription
+        if format == 'json':
+            return file_response(transcript.model_dump_json(indent=2), 'application/json', 'video-transcript.json')
+        text = transcript.timeline or '\n'.join(transcript.warnings) or 'Транскрипт пуст.'
+        return file_response(text + '\n', 'text/plain; charset=utf-8', 'video-transcript.txt')
+
+
+def file_response(content: str, media_type: str, filename: str):
+    return Response(content=content, media_type=media_type,
+                    headers={'content-disposition': f'attachment; filename="{filename}"'})

@@ -25,6 +25,8 @@ class VideoInfo:
     width: int
     height: int
     stream_index: int
+    has_audio: bool = False
+    audio_offset: float = 0.0
 
 
 @dataclass
@@ -116,7 +118,7 @@ def input_args(path):
 
 async def probe(path: Path, settings: Settings) -> VideoInfo:
     stdout, _ = await command(settings.ffprobe_path, ['-v', 'error', *input_args(path),
-        '-show_entries', 'format=duration,format_name:stream=index,codec_type,width,height,duration,avg_frame_rate:stream_disposition=attached_pic',
+        '-show_entries', 'format=duration,format_name,start_time:stream=index,codec_type,width,height,duration,avg_frame_rate,start_time:stream_disposition=attached_pic',
         '-of', 'json'], settings.video_media_timeout_seconds)
     try:
         raw = json.loads(stdout)
@@ -133,11 +135,36 @@ async def probe(path: Path, settings: Settings) -> VideoInfo:
             raise ProviderError('video_too_long', 'Видео должно быть не длиннее 10 минут.', 422)
         if width * height > 7680 * 4320:
             raise ProviderError('video_resolution_limit', 'Разрешение видео превышает 8K.', 422)
-        return VideoInfo(duration, width, height, int(stream['index']))
+        audio = next((s for s in raw['streams'] if s.get('codec_type') == 'audio'), None)
+        return VideoInfo(duration, width, height, int(stream['index']), has_audio=audio is not None,
+                         audio_offset=audio_offset(audio, raw.get('format', {})))
     except ProviderError:
         raise
     except (ValueError, KeyError, TypeError, IndexError, ZeroDivisionError) as exc:
         raise ProviderError('invalid_video', 'Не найден видеоряд с корректной длительностью. Поддерживаются MP4, MOV, WEBM и MKV.', 422) from exc
+
+
+def audio_offset(audio: dict | None, container: dict) -> float:
+    """Сдвиг начала аудиодорожки относительно начала файла, в секундах.
+
+    FFmpeg пишет извлечённый WAV от первого сэмпла, поэтому таймкоды расшифровки
+    нужно вернуть на место, чтобы они совпадали с таймкодами интервалов.
+    """
+    if not audio:
+        return 0.0
+    try:
+        value = float(audio.get('start_time', 0)) - float(container.get('start_time', 0))
+    except (TypeError, ValueError):
+        return 0.0
+    return value if math.isfinite(value) and value > 0 else 0.0
+
+
+async def extract_audio(path: Path, target: Path, settings: Settings) -> Path:
+    """Извлечь первую аудиодорожку в WAV 16 кГц моно — формат входа GigaAM."""
+    await command(settings.ffmpeg_path, ['-hide_banner', '-nostdin', '-v', 'error', *input_args(path),
+        '-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-y', str(target)],
+        settings.video_media_timeout_seconds)
+    return target
 
 
 async def prepare_video(path: Path, directory: Path, settings: Settings):

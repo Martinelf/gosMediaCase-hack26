@@ -12,7 +12,7 @@ from PIL import Image
 from app.main import create_app
 from app.providers import ProviderError, YandexProvider
 from app.video_media import Frame, Interval, VideoInfo, plan_intervals, prepare_video, probe, sample_times
-from app.video_models import ClipDescription
+from app.video_models import ClipDescription, TranscriptSegment, VideoTranscript
 
 
 @pytest.fixture(scope='module')
@@ -96,6 +96,8 @@ def test_native_video_job_full_api_usage_and_cleanup(settings, real_clip):
                     await job.task
                     data=(await client.get('/api/videos/'+job.id)).json()
                     assert not directory.exists()
+                    transcript=await client.get(data['result']['files']['transcript_txt'])
+                    assert transcript.status_code==200 and 'нет аудиодорожки' in transcript.text
                     other=httpx.ASGITransport(app=app,client=('another-host',123))
                     async with httpx.AsyncClient(transport=other,base_url='http://test') as stranger:
                         assert (await stranger.get('/api/videos/'+job.id)).status_code==404
@@ -108,11 +110,53 @@ def test_native_video_job_full_api_usage_and_cleanup(settings, real_clip):
     assert result['provider_calls']==len(calls)==len(result['segments'])
     assert result['usage']['tokens']['total_tokens']==len(calls)*240
     assert result['description'].startswith('**00:00–')
+    # У клипа нет аудиодорожки: транскрипт честно помечен, описание не затронуто.
+    assert result['transcription']['status']=='no_audio'
+    assert any('нет аудиодорожки' in warning for warning in result['warnings'])
+    assert set(result['files'])=={'description_md','description_json','transcript_txt','transcript_json'}
     logs=[json.loads(line) for line in settings.log_file.read_text(encoding='utf-8').splitlines()]
     summaries=[r for r in logs if r['event']=='yandex.usage_summary' and r.get('media')=='video']
     assert summaries[-1]['provider_calls']==len(calls)
     assert summaries[-1]['request_id']==data['request_id']
     assert 'В кадре видны цветные объекты' not in settings.log_file.read_text(encoding='utf-8')
+
+
+def test_transcript_success_is_reported_next_to_interval_description(settings,provider,fake_preparation,monkeypatch):
+    async def describe(frames,start,end,budget):
+        budget.consume()
+        return ClipDescription(description='В кадре видны цветные объекты.')
+    provider.describe_video=describe
+    transcript=VideoTranscript(status='success',model='v3_e2e_ctc',device='cpu',
+        segments=[TranscriptSegment(start_seconds=0,end_seconds=10,start='00:00',end='00:10',text='Тестовая речь.')],
+        text='Тестовая речь.',timeline='[00:00–00:10] Тестовая речь.')
+    async def fake(*args,**kwargs):
+        return transcript.model_copy(deep=True)
+    monkeypatch.setattr('app.video_service.transcribe_video',fake)
+    data,cleaned=run_job(settings,provider)
+    assert cleaned and data['status']=='completed'
+    result=data['result']
+    assert result['transcription']['segments'][0]['text']=='Тестовая речь.'
+    assert result['transcription']['timeline']=='[00:00–00:10] Тестовая речь.'
+    assert any('отдельным файлом' in warning for warning in result['warnings'])
+    # Описание интервалов не смешивается с речью.
+    assert 'Тестовая речь' not in result['description']
+
+
+def test_transcript_failure_keeps_description_and_marks_partial(settings,provider,fake_preparation,monkeypatch):
+    async def describe(frames,start,end,budget):
+        budget.consume()
+        return ClipDescription(description='В кадре видны цветные объекты.')
+    provider.describe_video=describe
+    async def broken(*args,**kwargs):
+        return VideoTranscript(status='error',
+            warnings=['Нет связи с сервисом распознавания речи (ai-service).'])
+    monkeypatch.setattr('app.video_service.transcribe_video',broken)
+    data,cleaned=run_job(settings,provider)
+    assert cleaned and data['status']=='partial'
+    result=data['result']
+    assert result['transcription']['status']=='error'
+    assert result['segments'][0]['status']=='success' and result['description'].startswith('**00:00')
+    assert any('Транскрипт недоступен' in warning for warning in result['warnings'])
 
 
 @pytest.mark.parametrize('code,raw,expected',[

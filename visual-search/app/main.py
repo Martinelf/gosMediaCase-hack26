@@ -159,7 +159,8 @@ class RequestGate:
         await response(scope, receive, self.secure_send(send, request_id))
 
 
-def create_app(settings: Settings | None = None, provider: Provider | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, provider: Provider | None = None,
+               http: httpx.AsyncClient | None = None) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -183,12 +184,14 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
             'video_available': media_ready(settings), 'video_max_upload_mb': settings.video_max_upload_mb,
             'video_max_duration_seconds': settings.video_max_duration_seconds,
             'video_segment_seconds': settings.video_segment_seconds, 'video_sample_seconds': settings.video_sample_seconds,
-            'video_parallelism': settings.video_parallelism}})
-        async with httpx.AsyncClient(follow_redirects=False, limits=httpx.Limits(
-                max_connections=settings.max_concurrency * 3, max_keepalive_connections=10)) as client:
+            'video_parallelism': settings.video_parallelism,
+            'asr_enabled': settings.asr_enabled, 'asr_service_url': settings.asr_service_url}})
+        client = http or httpx.AsyncClient(follow_redirects=False, limits=httpx.Limits(
+            max_connections=settings.max_concurrency * 3, max_keepalive_connections=10))
+        try:
             upstream = provider or YandexProvider(settings, client)
             app.state.service = AnalysisService(settings, upstream)
-            app.state.video_jobs = VideoJobs(settings, upstream)
+            app.state.video_jobs = VideoJobs(settings, upstream, client)
             app.state.slots = asyncio.Semaphore(settings.max_concurrency)
             yield
             await app.state.video_jobs.close()
@@ -198,6 +201,9 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
             await asyncio.gather(*tasks, return_exceptions=True)
             app.state.service.cache.clear()
             logger.info('service.stopped')
+        finally:
+            if http is None:
+                await client.aclose()
 
     app = FastAPI(title='ФотоПоиск', version='1.0.0', lifespan=lifespan,
                   description='Анализ фото через Yandex AI Studio. Фотографии людей не идентифицируются по лицу.')
@@ -244,6 +250,8 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
             'video_max_upload_mb': settings.video_max_upload_mb,
             'video_max_duration_seconds': settings.video_max_duration_seconds,
             'video_available': media_ready(settings),
+            'transcription_enabled': settings.asr_enabled,
+            'transcription_service': settings.asr_service_url if settings.asr_enabled else '',
             'request_timeout_seconds': settings.request_timeout_seconds,
             'max_provider_calls': settings.max_provider_calls,
             'message': 'Конфигурация заполнена; права проверяются при обращении к API.' if configured
@@ -255,7 +263,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
         return {'max_upload_mb': settings.max_upload_mb, 'max_image_pixels': settings.max_image_pixels,
                 'configured': settings.configured or provider is not None,
                 'web_search': settings.enable_web_search, 'reverse_search': settings.enable_reverse_search,
-                'ocr': settings.enable_ocr}
+                'ocr': settings.enable_ocr, 'transcription': settings.asr_enabled}
 
     @app.post('/api/analyze', response_model=AnalysisResult, openapi_extra={
         'requestBody': {'required': True, 'content': {'multipart/form-data': {'schema': {

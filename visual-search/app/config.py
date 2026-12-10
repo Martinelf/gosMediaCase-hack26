@@ -64,6 +64,12 @@ class Settings(BaseSettings):
     video_media_timeout_seconds: float = Field(3600, gt=0, le=86400)
     ffmpeg_path: str = 'ffmpeg'
     ffprobe_path: str = 'ffprobe'
+    # Расшифровка речи: локальный ai-service с GigaAM, во внешние API аудио не уходит.
+    asr_enabled: bool = True
+    asr_service_url: str = 'http://127.0.0.1:8001'
+    asr_timeout_seconds: float = Field(1800, gt=0, le=86400)
+    asr_max_audio_mb: int = Field(256, ge=1, le=4096)
+    asr_token: SecretStr = SecretStr('')
 
     @field_validator('yandex_ai_endpoint', 'yandex_search_endpoint')
     @classmethod
@@ -72,6 +78,21 @@ class Settings(BaseSettings):
         if parts.scheme != 'https' or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError('Provider endpoints must be HTTPS URLs without embedded credentials or query parameters.')
         return value.rstrip('/')
+
+    @field_validator('asr_service_url')
+    @classmethod
+    def local_asr_endpoint(cls, value):
+        # ai-service живёт рядом (loopback/внутренняя сеть), поэтому http допустим,
+        # но учётные данные и параметры в URL по-прежнему запрещены.
+        parts = urlsplit(value)
+        if parts.scheme not in {'http', 'https'} or not parts.hostname or parts.username or parts.password \
+                or parts.query or parts.fragment:
+            raise ValueError('ASR service URL must be a plain HTTP(S) URL without credentials or query parameters.')
+        return value.rstrip('/')
+
+    @property
+    def transcription_configured(self) -> bool:
+        return bool(self.asr_enabled and self.asr_service_url)
 
     @property
     def configured(self) -> bool:

@@ -5,15 +5,40 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
+
 from .config import Settings
 from .logging_config import logger
 from .providers import CallBudget, Provider, ProviderError
 from .quality import russian_prose
+from .transcription import transcribe_video
 from .video_media import load_frame, prepare_video, timecode
-from .video_models import VideoJobStatus, VideoResult, VideoSegment
+from .video_models import VideoJobStatus, VideoResult, VideoSegment, VideoTranscript
 
 
 TERMINAL = {'completed', 'partial', 'failed', 'cancelled'}
+
+
+def result_files(job_id: str) -> dict[str, str]:
+    """Два независимых результата — описание по интервалам и транскрипт речи."""
+    base = f'/api/videos/{job_id}'
+    return {'description_md': f'{base}/description?format=md',
+            'description_json': f'{base}/description?format=json',
+            'transcript_txt': f'{base}/transcript?format=txt',
+            'transcript_json': f'{base}/transcript?format=json'}
+
+
+def transcript_warnings(transcript: VideoTranscript) -> list[str]:
+    if transcript.status == 'success':
+        return ['Речь расшифрована отдельным файлом: описание интервалов составлено только по кадрам.']
+    if transcript.status == 'empty':
+        return ['Речь в аудио не распознана: транскрипт пуст, описание видеоряда это не затрагивает.']
+    if transcript.status == 'disabled':
+        return ['Расшифровка речи отключена (ASR_ENABLED=false).']
+    if transcript.status == 'no_audio':
+        return ['В видео нет аудиодорожки: транскрипт недоступен.']
+    return ['Транскрипт недоступен: ' + (transcript.warnings[0] if transcript.warnings else 'сбой распознавания речи.')]
+
 
 
 @dataclass
@@ -39,8 +64,8 @@ class VideoJob:
 
 
 class VideoJobs:
-    def __init__(self, settings: Settings, provider: Provider):
-        self.settings, self.provider = settings, provider
+    def __init__(self, settings: Settings, provider: Provider, client: httpx.AsyncClient | None = None):
+        self.settings, self.provider, self.client = settings, provider, client
         self.jobs: dict[str, VideoJob] = {}
         self.slots = asyncio.Semaphore(settings.video_max_concurrency)
         self.janitor = asyncio.create_task(self._cleanup_loop())
@@ -133,21 +158,27 @@ class VideoJobs:
                                 start=timecode(interval.start), end=timecode(interval.end), description=text,
                                 status=status, frame_times=[t for t, _ in frames], raw_response=raw, warning=warning)
 
+                    # Расшифровка речи идёт параллельно с платными запросами по кадрам.
+                    transcript_task = asyncio.create_task(transcribe_video(
+                        directory / 'input.bin', info, directory, self.settings, self.client))
                     tasks = [asyncio.create_task(describe(i, interval)) for i, interval in enumerate(intervals)]
                     try:
                         segments = await asyncio.gather(*tasks)
                     except BaseException:
                         for task in tasks:
                             task.cancel()
-                        await asyncio.gather(*tasks, return_exceptions=True)
+                        transcript_task.cancel()
+                        await asyncio.gather(*tasks, transcript_task, return_exceptions=True)
                         raise
-                    partial = any(x.status != 'success' for x in segments)
+                    transcription = await transcript_task
+                    partial = any(x.status != 'success' for x in segments) or transcription.status == 'error'
                     job.result = VideoResult(status='partial' if partial else 'success', duration_seconds=info.duration,
                         segments=segments, description='\n\n'.join(f'**{s.start}–{s.end}:** {s.description}' for s in segments),
+                        transcription=transcription, files=result_files(job.id),
                         sampled_frames=sum(len(x.frames) for x in intervals), scene_changes=len(cuts),
                         provider_calls=budget.used, usage=budget.summary(),
                         processing_time_ms=int((time.monotonic()-job.created)*1000), warnings=[
-                            'Описан только видеоряд: аудио и речь не анализировались.',
+                            *transcript_warnings(transcription),
                             'Описание составлено по выбранным кадрам; короткие действия между ними могут быть пропущены.'])
                     job.status = 'partial' if partial else 'completed'
                 finally:
@@ -174,4 +205,5 @@ class VideoJobs:
             logger.info('yandex.usage_summary', extra={'fields': {**budget.summary(), 'media': 'video', 'job_id': job.id}})
             logger.info('video.completed', extra={'fields': {'job_id': job.id, 'status': job.status,
                 'completed_segments': job.completed, 'total_segments': job.total,
+                'transcription_status': job.result.transcription.status if job.result else '',
                 'duration_ms': int((job.finished-job.created)*1000)}})
