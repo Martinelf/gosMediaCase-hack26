@@ -19,10 +19,10 @@ def needs_ocr(text: str) -> bool:
     return False
 
 
-def process_document(path: str | Path, *, document_id: str | None = None,
+def _process_document(path: str | Path, *, document_id: str | None = None,
                      artifact_dir: str | Path, ocr_options: dict | None = None,
                      batch_id: str = '', force_pages: set[int] | None = None,
-                     table_document: bool = False) -> dict:
+                     table_document: bool = False, ocr_provider=None) -> dict:
     """Retain readable pages and retry only requested/missing OCR pages.
 
     Call from a worker thread; all page operations here are synchronous.
@@ -40,7 +40,9 @@ def process_document(path: str | Path, *, document_id: str | None = None,
         page = dict(original)
         must_ocr = Path(path).suffix.lower() == '.pdf' and (table_document or needs_ocr(page.get('text', '')) or number in (force_pages or set()))
         if must_ocr:
-            saved = root / f'page-{number}-ocr.json'
+            provider_key = getattr(ocr_provider, 'page_cache_identity', getattr(ocr_provider, 'cache_identity', 'yandex'))
+            provider_tag = hashlib.sha256(provider_key.encode()).hexdigest()[:12]
+            saved = root / f'page-{number}-ocr-{provider_tag}.json'
             logger.info('document.ocr_started', extra={'fields': {'batch_id': batch_id, 'document_id': document['document_id'], 'page': number, 'stage': 'ocr'}})
             if saved.exists() and number not in (force_pages or set()):
                 try:
@@ -51,7 +53,8 @@ def process_document(path: str | Path, *, document_id: str | None = None,
                 except (OSError, ValueError):
                     pass
             try:
-                result = recognize_pdf_page(path, number, model='table' if table_document else 'page',
+                recognize = ocr_provider.recognize_pdf_page if ocr_provider else recognize_pdf_page
+                result = recognize(path, number, model='table' if table_document else 'page',
                          cache_dir=root / 'cache', force=number in (force_pages or set()), **(ocr_options or {}))
                 page = {**page, **result, 'page': number, 'status': 'success', 'method': 'ocr'}
                 for table in page.get('tables', []): table['page'] = number
@@ -84,3 +87,26 @@ def process_document(path: str | Path, *, document_id: str | None = None,
     target = root / 'document.json'
     target.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding='utf-8')
     return document
+
+
+def process_document(path: str | Path, *, ocr_backend: str = 'sber', ocr_provider=None,
+                     ocr_options: dict | None = None, **kwargs) -> dict:
+    """Use Sber for scan OCR by default; Yandex is an explicit legacy option."""
+    if ocr_backend not in {'sber', 'yandex'}:
+        raise ValueError('Unknown OCR backend')
+    if ocr_provider is not None or ocr_backend == 'yandex' or Path(path).suffix.lower() != '.pdf':
+        return _process_document(path,ocr_provider=ocr_provider,ocr_options=ocr_options,**kwargs)
+    from ..config import Settings, ROOT
+    from .sber_ocr import SberScanOCR
+    from .sber_tls import prepare_ca
+    options=dict(ocr_options or {})
+    settings=Settings(_env_file=options.get('env_file',ROOT / '.env'))
+    auth_key=options.get('auth_key',settings.sber_auth_key.get_secret_value())
+    ca_bundle=options.get('ca_bundle')
+    if auth_key:
+        ca_bundle=prepare_ca(ca_bundle or ROOT / 'runtime/certs/russian_trusted_root_ca_pem.crt')
+    provider=SberScanOCR(auth_key=auth_key,scope=options.get('scope',settings.sber_scope),ca_bundle=ca_bundle)
+    try:
+        return _process_document(path,ocr_provider=provider,**kwargs)
+    finally:
+        provider.close()

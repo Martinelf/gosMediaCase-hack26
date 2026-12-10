@@ -88,12 +88,15 @@ def parse_air_certificate(document: Any) -> dict[str, Any]:
                 "duration": find_col((r"хронометраж", r"длительност")),
                 "date": find_col((r"дата",)), "time": find_col((r"время",)),
                 "repeat": find_col((r"повтор",))}
+        data_seen = False
         for row_idx in range(header_idx + 1, len(rows)):
             cells = [str(c or "").strip() for c in rows[row_idx]]
             if not any(cells):
                 continue
             if re.search(r"итого|всего", " | ".join(cells), re.I):
                 continue
+            first_data_row = not data_seen
+            data_seen = True
             num = None
             if cols["number"] is not None and cols["number"] < len(cells):
                 m = re.fullmatch(r"\s*(\d{1,3})\s*[.)]?\s*", cells[cols["number"]])
@@ -113,12 +116,26 @@ def parse_air_certificate(document: Any) -> dict[str, Any]:
                 candidate = format_name(theme)
                 fmt = candidate if candidate != theme.strip() else None
             repeat = cell("repeat")
+            if num is None and (not certificate['rows'] or certificate['rows'][-1].get('page') == table.get('page',1)):
+                joined = ' | '.join(cells)
+                dates = re.findall(r'\b\d{2}\.\d{2}\.\d{4}\b',joined)
+                times = re.findall(r'\b\d{1,2}:\d{2}\b',joined)
+                if certificate['rows'] and re.search(r'повтор',joined,re.I) and times:
+                    previous=certificate['rows'][-1]
+                    for time_value in times:
+                        previous['repeats'].append({'date':dates[0] if len(dates)==1 else None,
+                            'time':time_value,'raw':joined,'source':_source(document,int(table.get('page',1)),joined,row=row_idx+1)})
+                elif joined.strip(' |'):
+                    certificate.setdefault('unassigned_fragments',[]).append({'raw_cells':cells,
+                        'source':_source(document,int(table.get('page',1)),joined,row=row_idx+1)})
+                    certificate['requires_review']=True
+                continue
             if num is None and certificate["rows"] and not any([theme, fmt, duration_raw, date_raw, time_raw]):
                 previous = certificate["rows"][-1]
                 if previous.get("page") != table.get("page", 1):
                     previous["continuation"] += "\n" + " | ".join(cells)
                 continue
-            if num is None and certificate["rows"] and certificate["rows"][-1].get("page") != table.get("page", 1):
+            if num is None and certificate["rows"] and certificate["rows"][-1].get("page") != table.get("page", 1) and first_data_row:
                 # First unnumbered row on a new page is commonly a wrapped continuation.
                 previous = certificate["rows"][-1]
                 for key, value in (("theme", theme), ("format", fmt)):
@@ -136,6 +153,11 @@ def parse_air_certificate(document: Any) -> dict[str, Any]:
                     previous.update(main_air_date=main_date, main_air_time=main_time, repeats=broadcasts)
                 previous.setdefault("continuation_sources", []).append(
                     _source(document, int(table.get("page", 1)), " | ".join(cells), row=row_idx + 1))
+                continue
+            if num is None:
+                certificate.setdefault('unassigned_fragments', []).append({'raw_cells': cells,
+                    'source': _source(document,int(table.get('page',1)),' | '.join(cells),row=row_idx+1)})
+                certificate['requires_review'] = True
                 continue
             if num is None and not any([theme, fmt, duration_raw, date_raw, time_raw]):
                 continue

@@ -214,10 +214,10 @@ def test_pdf_page_failure_is_independent_and_retry_is_scoped(tmp_path, monkeypat
         if number == 2 and calls.count(2) == 1: raise OcrError('ocr_timeout', 'timeout')
         return {'text': 'Полный текст страницы', 'tables': [], 'cached': False}
     monkeypatch.setattr(service, 'recognize_pdf_page', fake)
-    first = service.process_document(path, artifact_dir=tmp_path / 'artifacts', table_document=True)
+    first = service.process_document(path, artifact_dir=tmp_path / 'artifacts', table_document=True,ocr_backend='yandex')
     assert [p['status'] for p in first['pages']] == ['success', 'error']
     assert first['extraction']['incomplete']
-    second = service.process_document(path, artifact_dir=tmp_path / 'artifacts', table_document=True)
+    second = service.process_document(path, artifact_dir=tmp_path / 'artifacts', table_document=True,ocr_backend='yandex')
     assert calls == [1, 2, 2]
     assert second['status'] == 'success'
 
