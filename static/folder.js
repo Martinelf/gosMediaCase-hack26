@@ -30,12 +30,16 @@ function render(job){
  $('folder-summary').textContent=`Проверено ${job.completed} из ${job.total||job.rows.length} строк · ${job.phase||''}`;
  $('folder-warnings').replaceChildren(...(job.warnings||[]).map(x=>node('p',x)));
  const opened=new Set(Array.from($('folder-rows').querySelectorAll('details.folder-row[open]')).map(d=>d.dataset.number));
+ const rowLabels={green:'Соответствует',yellow:'Есть недочёты',red:'Не соответствует',pending:'Ожидает'};
  $('folder-rows').replaceChildren(...job.rows.map(row=>{
-  const d=document.createElement('details');d.className='folder-row';const s=document.createElement('summary');const dot=node('span','','folder-dot');dot.dataset.color=row.status;s.append(dot,node('strong',`№ ${row.number} · ${row.file||(row.status==='pending'?'ожидает проверки':'файл не найден')}`),node('span',row.theme||'Тема не распознана'));d.append(s);
+  const d=document.createElement('details');d.className='folder-row';const s=document.createElement('summary');const dot=node('span','','folder-dot');dot.dataset.color=row.status;
+  const isShort=row.expected_seconds!=null&&row.actual_seconds!=null&&row.actual_seconds<row.expected_seconds;
+  const badges=node('span','','folder-badges');if(isShort)badges.append(node('span','Хронометраж меньше','folder-badge folder-badge-warn'));badges.append(node('span',rowLabels[row.status]||row.status,`folder-badge folder-badge-${row.status}`));
+  s.append(dot,node('strong',`№ ${row.number} · ${row.file||(row.status==='pending'?'ожидает проверки':'файл не найден')}`),node('span',row.theme||'Тема не распознана','folder-theme'),badges);d.append(s);
   d.dataset.number=String(row.number);d.open=opened.has(String(row.number));
-  const body=node('div','','folder-detail');body.append(node('p',`Эфир: ${row.date||'—'} ${row.time||''}`),node('p',`Хронометраж: в справке ${row.duration_raw||'не распознан'}; файл ${row.actual_seconds==null?'—':row.actual_seconds.toFixed(2)+' с'}`));
+  const body=node('div','','folder-detail');body.append(node('p',`Эфир: ${row.date||'—'} ${row.time||''}`),node('p',`Хронометраж: в справке ${row.duration_raw||'не распознан'}; файл ${row.actual_seconds==null?'—':row.actual_seconds.toFixed(2)+' с'}`,isShort?'folder-short':''));
   for(const item of row.details||[])body.append(node('p',item));
-  for(const [model,result] of Object.entries(row.models||{})){const x=document.createElement('details');x.append(node('summary',`${model==='yandex'?'Яндекс':'GigaChat Pro'} · ${{match:'соответствует',mismatch:'не соответствует',uncertain:'нужна проверка'}[result.status]||result.status}`),node('p',result.reason||''));for(const warning of result.warnings||[])x.append(node('p',warning));for(const frame of result.frame_descriptions||[])x.append(node('p',`${frame.start.toFixed(1)}–${frame.end.toFixed(1)} с: ${frame.text}`));body.append(x);}
+  for(const [model,result] of Object.entries(row.models||{})){const x=document.createElement('details');x.append(node('summary',`${model==='yandex'?'Алиса (Яндекс)':'GigaChat Pro'} · ${{match:'соответствует',mismatch:'не соответствует',uncertain:'нужна проверка'}[result.status]||result.status}`),node('p',result.reason||''));for(const warning of result.warnings||[])x.append(node('p',warning));for(const frame of result.frame_descriptions||[])x.append(node('p',`${frame.start.toFixed(1)}–${frame.end.toFixed(1)} с: ${frame.text}`));body.append(x);}
   if(row.transcription){const t=document.createElement('details');t.append(node('summary','Расшифровка речи · '+row.transcription.status),node('pre',row.transcription.text||(row.transcription.warnings||[]).join('\n')||'Текст не получен'));body.append(t);}d.append(body);return d;
  }));$('folder-extras').replaceChildren(...(job.extras?.length?[node('p','Файлы без строки в справке (не анализировались): '+job.extras.join(', '),'hint')]:[]));
 }

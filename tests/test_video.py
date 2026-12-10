@@ -290,7 +290,7 @@ def test_video_endpoint_auth_and_cross_origin_guard(settings,provider,fake_prepa
                     'Origin':'https://another-site.example'})).status_code==403
                 assert not app.state.video_jobs.jobs
                 page=await client.get('/video')
-                assert page.status_code==200 and 'video.js' in page.text
+                assert page.status_code==200 and 'folder.js' in page.text
                 assert "media-src 'self' blob:" in page.headers['Content-Security-Policy']
     asyncio.run(run())
 

@@ -4,7 +4,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Protocol, TypeVar
+from typing import Literal, Protocol, TypeVar, get_args, get_origin
 import httpx
 from pydantic import BaseModel, ValidationError
 from .config import Settings
@@ -45,7 +45,15 @@ def parse_model_json(text: str, schema: type[T]) -> T:
     if text.startswith('```'):
         text = re.sub(r'^```(?:json)?\s*|\s*```$', '', text)
     try:
-        value = json.loads(text)
+        try:
+            value = json.loads(text)
+        except ValueError:
+            fence = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', text, re.S)
+            candidate = fence.group(1) if fence else text
+            start = candidate.find('{')
+            if start == -1:
+                raise
+            value, _ = json.JSONDecoder().raw_decode(candidate, start)
         if isinstance(value, dict) and len(value) == 1:
             wrapper = next(iter(value))
             nested = value[wrapper]
@@ -395,7 +403,22 @@ class YandexProvider:
                 converted.append({'type': 'image_url', 'image_url': {
                     'url': item['image_url'], 'detail': item.get('detail', 'auto')}})
         # A concrete output shape avoids confusing a JSON schema with the requested object.
-        example = {'description': ''}
+        example = {}
+        for name, field_info in output_model.model_fields.items():
+            ann = field_info.annotation
+            if get_origin(ann) is Literal:
+                args = get_args(ann)
+                example[name] = args[0] if args else ''
+            elif ann is int:
+                example[name] = 0
+            elif ann is float:
+                example[name] = 0.0
+            elif ann is bool:
+                example[name] = False
+            elif get_origin(ann) is list:
+                example[name] = []
+            else:
+                example[name] = ''
         guide = ('\nВерни один JSON-объект с данными, а не определение схемы. '
                  'Не используй обёртки result/data/Observation. Заполни фактическими значениями '
                  'эту форму; пустые строки ниже обозначают места для твоего ответа:\n' +
