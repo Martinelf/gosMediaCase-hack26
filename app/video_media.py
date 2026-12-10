@@ -113,7 +113,7 @@ async def command(executable: str, args: list[str], timeout: float):
 
 
 def input_args(path):
-    return ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mov,matroska,webm', '-i', str(path)]
+    return ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mov,matroska,webm,wav,mp3,ogg,flac,aac', '-i', str(path)]
 
 
 async def probe(path: Path, settings: Settings) -> VideoInfo:
@@ -132,7 +132,7 @@ async def probe(path: Path, settings: Settings) -> VideoInfo:
         if not math.isfinite(duration) or duration <= 0 or width <= 0 or height <= 0:
             raise ValueError()
         if max(values) > settings.video_max_duration_seconds + .01:
-            raise ProviderError('video_too_long', 'Видео должно быть не длиннее 10 минут.', 422)
+            raise ProviderError('video_too_long', f'Видео должно быть не длиннее {settings.video_max_duration_seconds:g} секунд.', 422)
         if width * height > 7680 * 4320:
             raise ProviderError('video_resolution_limit', 'Разрешение видео превышает 8K.', 422)
         audio = next((s for s in raw['streams'] if s.get('codec_type') == 'audio'), None)

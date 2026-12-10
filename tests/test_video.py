@@ -194,8 +194,18 @@ def test_video_cancel_stops_call_and_deletes_input(settings,provider,fake_prepar
     asyncio.run(run())
 
 
-@pytest.mark.parametrize('duration', [600.1,601,720])
-def test_over_ten_minutes_is_rejected_before_model(settings,monkeypatch,duration):
+@pytest.mark.parametrize('duration', [661, 720, 1800])
+def test_video_up_to_thirty_minutes_is_accepted(settings, monkeypatch, duration):
+    async def command(*args):
+        return json.dumps({'streams': [{'index': 0, 'codec_type': 'video', 'width': 640,
+            'height': 480, 'duration': str(duration), 'avg_frame_rate': '30/1'}],
+            'format': {'duration': str(duration)}}), ''
+    monkeypatch.setattr('app.video_media.command', command)
+    assert asyncio.run(probe(Path('dummy'), settings)).duration == duration
+
+
+@pytest.mark.parametrize('duration', [1800.1,1801,2000])
+def test_over_thirty_minutes_is_rejected_before_model(settings,monkeypatch,duration):
     async def command(*args):
         return json.dumps({'streams':[{'index':0,'codec_type':'video','width':640,'height':480,
             'duration':str(duration),'avg_frame_rate':'30/1'}],'format':{'duration':str(duration)}}),''

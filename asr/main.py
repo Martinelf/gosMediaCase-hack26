@@ -3,6 +3,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import asyncio
 import hmac
+import logging
+import os
+import re
+import time
+from logging.handlers import RotatingFileHandler
+from app.logging_config import SafeJSONFormatter, request_id_context
 import shutil
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -17,10 +23,39 @@ def create_app(settings: Settings | None = None):
     service = TranscriptionService(settings or load_settings())
     @asynccontextmanager
     async def lifespan(app):
+        log_path = Path(os.getenv('ASR_LOG_FILE', str(Path(__file__).resolve().parent.parent / 'runtime/logs/asr.log')))
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(log_path, maxBytes=100_000_000, backupCount=10, encoding='utf-8')
+        handler.setFormatter(SafeJSONFormatter([service.settings.transcribe_token]))
+        asr_logger = logging.getLogger('asr')
+        asr_logger.setLevel(logging.INFO)
+        asr_logger.addHandler(handler)
         await run_in_threadpool(service.asr.load)
-        yield
+        try:
+            yield
+        finally:
+            asr_logger.removeHandler(handler)
+            handler.close()
     app = FastAPI(title='GigaAM: полная транскрибация', version='0.1.0', lifespan=lifespan)
     app.state.service = service
+
+    @app.middleware('http')
+    async def log_request(request, call_next):
+        incoming = request.headers.get('x-request-id', '')
+        request_id = incoming if re.fullmatch(r'[A-Za-z0-9._-]{1,128}', incoming) else '-'
+        context = request_id_context.set(request_id)
+        started = time.monotonic()
+        try:
+            response = await call_next(request)
+            logging.getLogger('asr').info('asr.request_completed', extra={'fields': {
+                'stage': 'transcription', 'model': service.settings.asr_model,
+                'http_status': response.status_code, 'duration_ms': int((time.monotonic()-started)*1000)}})
+            return response
+        except Exception:
+            logging.getLogger('asr').exception('asr.request_failed')
+            raise
+        finally:
+            request_id_context.reset(context)
 
     @app.exception_handler(ProcessingError)
     async def processing(request, exc):

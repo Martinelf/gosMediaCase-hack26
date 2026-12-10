@@ -10,7 +10,7 @@ def test_new_app_serves_video_page_and_only_video_api(settings, provider):
         app = create_app(settings, provider)
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
-                page = await client.get('/')
+                page = await client.get('/video')
                 assert page.status_code == 200
                 assert 'Полная расшифровка речи' in page.text and 'ФотоПоиск' not in page.text
                 paths = (await client.get('/openapi.json')).json()['paths']

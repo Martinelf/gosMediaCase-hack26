@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 
 from .config import Settings
-from .logging_config import logger
+from .logging_config import logger, request_id_context
 from .providers import ProviderError
 from .video_media import VideoInfo, extract_audio, timecode
 from .video_models import TranscriptSegment, VideoTranscript
@@ -49,7 +49,7 @@ async def _stream(audio: Path):
 
 async def request_transcript(client: httpx.AsyncClient, url: str, audio: Path, settings: Settings) -> dict:
     """Отправить дорожку в ai-service потоком и вернуть разобранный ответ."""
-    headers = {'content-type': 'application/octet-stream'}
+    headers = {'content-type': 'application/octet-stream', 'x-request-id': request_id_context.get()}
     token = settings.asr_token.get_secret_value()
     if token:
         headers['authorization'] = 'Bearer ' + token

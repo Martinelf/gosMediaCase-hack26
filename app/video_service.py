@@ -55,6 +55,9 @@ class VideoJob:
     result: VideoResult | None = None
     error: dict | None = None
     task: asyncio.Task | None = None
+    cached_segments: dict = field(default_factory=dict)
+    cached_transcript: VideoTranscript | None = None
+    checkpoint: object = None
 
     def snapshot(self):
         return VideoJobStatus(job_id=self.id, request_id=self.request_id, status=self.status,
@@ -138,6 +141,11 @@ class VideoJobs:
                     async def describe(index, interval):
                         async with limiter:
                             started = time.monotonic()
+                            key = (round(interval.start, 4), round(interval.end, 4))
+                            cached = job.cached_segments.get(key)
+                            if cached and cached.status == 'success':
+                                job.completed += 1
+                                return cached
                             frames = [(f.time, await asyncio.to_thread(load_frame, f)) for f in interval.frames]
                             status, raw, warning = 'success', '', ''
                             try:
@@ -151,16 +159,25 @@ class VideoJobs:
                                 text = raw or 'Описание интервала недоступно: ' + exc.message
                             job.completed += 1
                             logger.info('video.segment_completed', extra={'fields': {
-                                'segment_index': index, 'start_seconds': interval.start, 'end_seconds': interval.end,
+                                'job_id': job.id, 'segment_index': index, 'start_seconds': interval.start, 'end_seconds': interval.end,
                                 'frame_count': len(frames), 'result_status': status,
                                 'duration_ms': int((time.monotonic()-started)*1000)}})
-                            return VideoSegment(start_seconds=round(interval.start, 4), end_seconds=round(interval.end, 4),
+                            segment = VideoSegment(start_seconds=round(interval.start, 4), end_seconds=round(interval.end, 4),
                                 start=timecode(interval.start), end=timecode(interval.end), description=text,
                                 status=status, frame_times=[t for t, _ in frames], raw_response=raw, warning=warning)
+                            if job.checkpoint:
+                                job.checkpoint('segment', segment, info.duration)
+                            return segment
 
                     # Расшифровка речи идёт параллельно с платными запросами по кадрам.
-                    transcript_task = asyncio.create_task(transcribe_video(
-                        directory / 'input.bin', info, directory, self.settings, self.client))
+                    async def transcript_work():
+                        if job.cached_transcript and job.cached_transcript.status in ('success', 'empty', 'no_audio'):
+                            return job.cached_transcript
+                        transcript = await transcribe_video(directory / 'input.bin', info, directory, self.settings, self.client)
+                        if job.checkpoint:
+                            job.checkpoint('transcript', transcript, info.duration)
+                        return transcript
+                    transcript_task = asyncio.create_task(transcript_work())
                     tasks = [asyncio.create_task(describe(i, interval)) for i, interval in enumerate(intervals)]
                     try:
                         segments = await asyncio.gather(*tasks)

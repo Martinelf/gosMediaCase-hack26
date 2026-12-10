@@ -12,6 +12,8 @@ from .providers import Provider, ProviderError, YandexProvider
 from .video_api import register_video_routes
 from .video_media import media_ready
 from .video_service import VideoJobs
+from .batches.service import BatchStore, BatchRunner
+from .batches.api import register_batch_routes
 
 
 def create_app(settings: Settings | None = None, provider: Provider | None = None,
@@ -22,10 +24,15 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
         configure_logging(settings)
         client = http or httpx.AsyncClient(follow_redirects=False)
         upstream = provider or YandexProvider(settings, client)
+        app.state.http_client = client
         app.state.video_jobs = VideoJobs(settings, upstream, client)
+        app.state.batch_store = BatchStore(settings.batch_runtime)
+        app.state.batch_runner = BatchRunner(app.state.batch_store, settings, app.state.video_jobs, client)
         try:
             yield
         finally:
+            app.state.batch_runner.closing = True
+            await app.state.batch_runner.close()
             await app.state.video_jobs.close()
             if http is None:
                 await client.aclose()
@@ -69,6 +76,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
     async def ready():
         configured = settings.configured or provider is not None
         return JSONResponse({'configured': configured, 'credentials_verified': False,
+            'sber_configured': bool(settings.sber_auth_key.get_secret_value()),
             'video_available': media_ready(settings),
             'video_max_upload_mb': settings.video_max_upload_mb,
             'video_max_duration_seconds': settings.video_max_duration_seconds,
@@ -79,16 +87,21 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
     @app.get('/api/config')
     async def public_config():
         return {'configured': settings.configured or provider is not None,
+                'sber_configured': bool(settings.sber_auth_key.get_secret_value()),
                 'transcription': settings.asr_enabled,
                 'video_max_upload_mb': settings.video_max_upload_mb,
                 'video_max_duration_seconds': settings.video_max_duration_seconds}
 
     @app.get('/', include_in_schema=False)
+    async def batch_page():
+        return FileResponse(ROOT / 'static' / 'batch.html')
+
     @app.get('/video', include_in_schema=False)
     async def video_page():
         return FileResponse(ROOT / 'static' / 'video.html')
 
     register_video_routes(app, settings, settings.configured or provider is not None)
+    register_batch_routes(app, settings)
     app.mount('/static', StaticFiles(directory=ROOT / 'static'), name='static')
     return app
 

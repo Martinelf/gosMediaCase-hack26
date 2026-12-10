@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     yandex_api_key: SecretStr = SecretStr('')
     yandex_iam_token: SecretStr = SecretStr('')
     yandex_folder_id: str = ''
+    sber_auth_key: SecretStr = SecretStr('')
+    sber_scope: Literal['GIGACHAT_API_PERS', 'GIGACHAT_API_B2B', 'GIGACHAT_API_CORP'] = 'GIGACHAT_API_PERS'
     vision_model: str = 'qwen3.6-35b-a3b'
     vision_api: Literal['chat_completions', 'responses'] = 'chat_completions'
     vision_max_output_tokens: int = Field(32768, ge=256, le=1_000_000)
@@ -19,7 +21,8 @@ class Settings(BaseSettings):
     response_format: Literal['json_schema', 'json_object', 'prompt'] = 'json_object'
     yandex_ai_endpoint: str = 'https://ai.api.cloud.yandex.net'
     service_token: SecretStr = SecretStr('')
-    log_file: Path = ROOT / 'runtime/logs/video.log'
+    log_file: Path = ROOT / 'runtime/logs/service.log'
+    batch_runtime: Path = ROOT / 'runtime'
     log_level: Literal['DEBUG', 'INFO', 'WARNING', 'ERROR'] = 'DEBUG'
     log_max_bytes: int = Field(100_000_000, ge=1024, le=1_000_000_000)
     log_backup_count: int = Field(10, ge=1, le=100)
@@ -33,7 +36,7 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = Field(14400, gt=0, le=86400)
     max_provider_response_mb: int = Field(64, ge=1, le=1024)
     video_max_upload_mb: int = Field(1024, ge=1, le=8192)
-    video_max_duration_seconds: float = Field(600, gt=0, le=600)
+    video_max_duration_seconds: float = Field(1800, gt=0, le=1800)
     video_segment_seconds: float = Field(20, ge=5, le=60)
     video_sample_seconds: float = Field(5, ge=1, le=15)
     video_frames_per_segment: int = Field(8, ge=2, le=16)
