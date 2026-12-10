@@ -28,6 +28,29 @@ from .video_media import load_frame, prepare_video, probe
 class Options(BaseModel):
     media: Literal['video', 'audio', 'both'] = 'both'
     models: Literal['yandex', 'sber', 'both'] = 'yandex'
+    skip_pdf: bool = True
+
+
+PRESET_ROWS = [
+    {
+        'number': 1,
+        'theme': 'Расширенный видеоматериал по текущим событиям и темам. Обсуждение туризма в Сибири главами регионов',
+        'expected_seconds': 184,
+        'duration_raw': '03:04',
+        'date': '',
+        'time': '',
+        'source_warnings': [],
+    },
+    {
+        'number': 2,
+        'theme': 'Расширенный видеоматериал по текущим событиям и темам. Награждение к Неделе космоса',
+        'expected_seconds': 167,
+        'duration_raw': '02:47',
+        'date': '',
+        'time': '',
+        'source_warnings': [],
+    },
+]
 
 
 class Decision(BaseModel):
@@ -107,6 +130,13 @@ def register_folder_routes(app, settings):
     @app.post('/api/folder-checks/{job_id}/prepare')
     async def prepare(job_id: str, request: Request):
         job = get(job_id, request)
+        if job['options'].get('skip_pdf', True):
+            job['warnings'] = ['Чтение PDF временно отключено: используются заданные описания для 01 и 02.']
+            job['rows'] = [{**r, 'status': 'pending', 'details': [], 'models': {}} for r in PRESET_ROWS]
+            job['total'] = len(job['rows'])
+            job['status'] = 'uploading'
+            update(job, f'Загружен шаблон таблицы без PDF: {len(job["rows"])} сюжета', stage='ocr', current=1, total=1, event=True)
+            return snapshot(job)
         pdfs = [(n, p) for n, p in job['files'].items() if n.lower().endswith('.pdf')]
         if len(pdfs) != 1:
             raise HTTPException(422, 'В папке нужна ровно одна эфирная справка PDF.')

@@ -107,7 +107,7 @@ def test_folder_checks_verdicts_modes_and_extras(settings, monkeypatch, tmp_path
         app = create_app(settings, FolderStubProvider())
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
-                created = await client.post('/api/folder-checks', json={'media': 'both', 'models': 'yandex'})
+                created = await client.post('/api/folder-checks', json={'media': 'both', 'models': 'yandex', 'skip_pdf': False})
                 assert created.status_code == 201
                 job_id = created.json()['id']
 
@@ -138,5 +138,26 @@ def test_folder_checks_verdicts_modes_and_extras(settings, monkeypatch, tmp_path
                 assert rows[2]['status'] == 'yellow'
                 # 03.mp4 is missing -> red
                 assert rows[3]['status'] == 'red'
+
+    asyncio.run(run())
+
+
+def test_folder_checks_skip_pdf_uses_preset_rows(settings):
+    async def run():
+        app = create_app(settings)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+                created = await client.post('/api/folder-checks', json={'media': 'both', 'models': 'yandex'})
+                assert created.status_code == 201
+                job_id = created.json()['id']
+
+                prep = await client.post(f'/api/folder-checks/{job_id}/prepare')
+                assert prep.status_code == 200
+                rows = prep.json()['rows']
+                assert [r['number'] for r in rows] == [1, 2]
+                assert rows[0]['expected_seconds'] == 184
+                assert 'Сибири' in rows[0]['theme']
+                assert rows[1]['expected_seconds'] == 167
+                assert 'космоса' in rows[1]['theme']
 
     asyncio.run(run())

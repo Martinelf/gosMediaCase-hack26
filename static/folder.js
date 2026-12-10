@@ -9,7 +9,7 @@ function formatTime(ms){const seconds=Math.floor(ms/1000);return `${Math.floor(s
 function refreshClock(){if(runStarted)$('progress-elapsed').textContent=`Всего ${formatTime(Date.now()-runStarted)} · этап ${formatTime(Date.now()-stageStarted)}`;}
 function setProgress(name,message,current,total,key=name){
  if(stageKey!==key){stageKey=key;stageStarted=Date.now();}stageName=name;$('progress-stage').textContent=name;$('folder-progress').textContent=message;
- const bar=$('progress-bar');if(Number.isFinite(current)&&Number.isFinite(total)&&total>0){bar.max=total;bar.value=Math.max(0,Math.min(current,total));$('progress-detail').textContent=`${current} из ${total}`;}else{bar.removeAttribute('value');$('progress-detail').textContent='Ожидаем завершения этапа';}refreshClock();
+ const bar=$('progress-bar');if(Number.isFinite(current)&&Number.isFinite(total)&&total>0){bar.max=total;bar.value=Math.max(0,Math.min(current,total));const pct=Math.round(Math.max(0,Math.min(current,total))/total*100);$('progress-detail').textContent=`${pct}% (${current} из ${total})`;}else{bar.removeAttribute('value');$('progress-detail').textContent='Ожидаем завершения этапа';}refreshClock();
 }
 function addEvent(message){localEvents.push({time:new Date().toISOString(),message});localEvents=localEvents.slice(-50);drawEvents();}
 function drawEvents(){const combined=[...localEvents,...serverEvents].sort((a,b)=>a.time.localeCompare(b.time));$('progress-events').replaceChildren(...combined.map(e=>node('li',`${new Date(e.time).toLocaleTimeString('ru-RU')} · ${e.message}`)));}
@@ -45,15 +45,14 @@ function render(job){
 }
 $('folder-files').addEventListener('change',()=>{selected=Array.from($('folder-files').files);$('folder-start').disabled=!selected.length;$('folder-progress').textContent=selected.length?`Выбрано файлов: ${selected.length}`:'Выберите папку.';});
 $('folder-start').onclick=async()=>{if(!selected.length)return;$('folder-start').disabled=true;$('folder-files').disabled=true;$('folder-error').hidden=true;$('progress-panel').hidden=false;runStarted=stageStarted=Date.now();stageKey='';localEvents=[];serverEvents=[];clockTimer=setInterval(refreshClock,1000);try{
- const pdfs=selected.filter(f=>f.name.toLowerCase().endsWith('.pdf'));if(pdfs.length!==1)throw Error('Выберите папку с одной эфирной справкой PDF.');
- const options={media:$('media-mode').value,models:$('model-mode').value};let r=await call('/api/folder-checks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(options)});jobId=(await r.json()).id;
- await uploadFile(pdfs[0],1,1);setProgress('Распознавание справки','Анализируем страницы и таблицы…',null,null,'ocr');addEvent('Распознавание справки начато');
- let pollingOcr=true;const ocrPoll=(async()=>{while(pollingOcr){try{const state=await(await call(path())).json();if(pollingOcr&&state.status==='preparing')updateServerProgress(state);}catch{}await new Promise(resolve=>setTimeout(resolve,1500));}})();
- let job;try{r=await call(`${path()}/prepare`,{method:'POST'});job=await r.json();}finally{pollingOcr=false;await ocrPoll;}updateServerProgress(job);render(job);
+ const options={media:$('media-mode').value,models:$('model-mode').value,skip_pdf:true};let r=await call('/api/folder-checks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(options)});jobId=(await r.json()).id;
+ setProgress('Подготовка таблицы','Загружаем заданное описание сюжетов (без PDF)…',0,1,'ocr');addEvent('Чтение PDF пропущено: загружаем заданные сюжеты 01 и 02');
+ r=await call(`${path()}/prepare`,{method:'POST'});let job=await r.json();updateServerProgress(job);render(job);
  const numbers=new Set(job.rows.map(row=>row.number));const videos=selected.filter(f=>/\.(mp4|mov|webm|mkv)$/i.test(f.name));const pairs=videos.map(f=>({file:f,match:/^0*(\d+)\.(mp4|mov|webm|mkv)$/i.exec(f.name)}));const matched=pairs.filter(p=>p.match&&numbers.has(Number(p.match[1])));const extras=pairs.filter(p=>!p.match||!numbers.has(Number(p.match[1]))).map(p=>p.file.name);
+ addEvent(`Найдено видео по таблице: ${matched.length}, вне таблицы: ${extras.length}`);
  for(let index=0;index<matched.length;index++)await uploadFile(matched[index].file,index+1,matched.length);
  r=await call(`${path()}/start`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(extras)});job=await r.json();render(job);updateServerProgress(job);
- while(job.status==='running'){await new Promise(resolve=>setTimeout(resolve,1500));job=await (await call(path())).json();render(job);updateServerProgress(job);}
+ while(job.status==='running'){await new Promise(resolve=>setTimeout(resolve,1000));job=await (await call(path())).json();render(job);updateServerProgress(job);}
  if(job.status==='failed')throw Error(job.error);setProgress('Готово','Проверка завершена.',1,1,'done');addEvent('Проверка завершена');
  }catch(e){$('folder-error').textContent=e.message;$('folder-error').hidden=false;setProgress('Ошибка','Проверка не завершена.',null,null,'error');addEvent(`Ошибка: ${e.message}`);}finally{clearInterval(clockTimer);refreshClock();$('folder-start').disabled=false;$('folder-files').disabled=false;}};
 $('folder-download').onclick=async()=>{try{const blob=await(await call(`${path()}/result.json`)).blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='folder-check.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){$('folder-error').textContent=e.message;$('folder-error').hidden=false;}};
