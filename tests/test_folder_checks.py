@@ -19,6 +19,13 @@ def test_parse_model_json_extracts_wrapped_and_fenced_json():
     assert parsed.reason == 'Тема подтверждена.'
 
 
+def test_parse_model_json_normalizes_leading_slash_keys():
+    raw = '{"/status": "mismatch", "reason": "Тема не совпадает."}'
+    parsed = parse_model_json(raw, Decision)
+    assert parsed.status == 'mismatch'
+    assert parsed.reason == 'Тема не совпадает.'
+
+
 def test_chat_response_uses_target_schema_shape_for_decision(settings):
     captured = {}
 

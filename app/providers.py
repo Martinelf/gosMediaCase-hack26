@@ -61,6 +61,12 @@ def parse_model_json(text: str, schema: type[T]) -> T:
             if wrapper in ('result', 'data', 'observation', 'answer') and isinstance(nested, dict) and required <= nested.keys():
                 logger.debug('provider.json_unwrapped', extra={'fields': {'wrapper': wrapper}})
                 value = nested
+        if isinstance(value, dict):
+            known = set(schema.model_fields)
+            value = {
+                (k.lstrip('/') if isinstance(k, str) and k.startswith('/') and k.lstrip('/') in known and k.lstrip('/') not in value else k): v
+                for k, v in value.items()
+            }
         return schema.model_validate(value)
     except (ValidationError, ValueError) as exc:
         # Record validation types/known field paths without values or raw Pydantic messages.
