@@ -1,0 +1,8 @@
+# Existing runtime/asr-venv is reused; no installation is needed on this machine.
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+pydantic>=2.9,<3
+python-dotenv>=1,<2
+torch==2.8.0
+torchaudio==2.8.0
+gigaam @ git+https://github.com/salute-developers/GigaAM.git@323ca6982c2238f9a7dd728e769dce09e1bcb908
