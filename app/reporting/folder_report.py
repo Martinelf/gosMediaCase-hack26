@@ -87,6 +87,11 @@ def render_folder_pdf(result: dict, thumbs_dir: Path | None = None) -> bytes:
                    f'не соответствуют: {summary.get("red", 0)} · всего строк: {len(result.get("rows", []))}'))
     for warning in result.get('warnings', []):
         story.append(p('• ' + warning, small))
+    if result.get('remap_suggestions'):
+        story.append(p('Возможные перепутанные файлы', h2))
+        for item in result['remap_suggestions']:
+            story.append(p(f'• {item["file"]} (сейчас №{item["current_number"]}) → подходит к №{item["suggested_number"]}: '
+                           f'{item.get("actual_topic", "")} — {item.get("reason", "")}', small))
 
     story.append(p('Сводная таблица', h2))
     header = [p(x, strong) for x in ('№', 'Файл', 'Тема', 'Справка', 'Файл, мин', 'Заключение')]
@@ -163,7 +168,7 @@ def render_folder_xlsx(result: dict) -> bytes:
     from openpyxl.utils import get_column_letter
 
     fills = {k: PatternFill('solid', fgColor=v.lstrip('#')) for k, v in TINT.items()}
-    head_fill = PatternFill('solid', fgColor='1F3A5F')
+    head_fill = PatternFill('solid', fgColor='9E382C')
     wrap = Alignment(wrap_text=True, vertical='top')
 
     def put(sheet, row, column, value, bold=False, fill=None, color=None):

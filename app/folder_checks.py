@@ -10,6 +10,7 @@ from functools import partial
 import io
 import json
 import re
+import sqlite3
 import ssl
 import tempfile
 import uuid
@@ -96,6 +97,73 @@ INSTRUCTION = ('Сравни тему сюжета с наблюдениями. 
                'Если доказательств нет, верни пустой список.')
 
 
+class RemapSuggestion(BaseModel):
+    file: str
+    current_number: int
+    suggested_number: int
+    actual_topic: str = ''
+    reason: str = ''
+
+
+class RemapSummary(BaseModel):
+    suggestions: list[RemapSuggestion] = Field(default_factory=list)
+
+
+REMAP_INSTRUCTION = (
+    'Файлы в папке могли быть перепутаны по номерам. Сравни фактическую тему и хронометраж '
+    'каждого проанализированного файла со всеми целевыми строками таблицы. '
+    'Верни JSON: {"suggestions":[{"file":"01.mp4","current_number":1,"suggested_number":2,'
+    '"actual_topic":"краткая фактическая тема файла","reason":"почему файл подходит к этой строке"}]}. '
+    'Включай ТОЛЬКО файлы, которые явно не подходят к текущей строке, но по теме и/или хронометражу '
+    'подходят к другой строке таблицы (suggested_number != current_number). '
+    'Если перепутанных файлов нет, верни {"suggestions":[]}.'
+)
+
+
+class FolderCheckStore:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def _connect(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.path, timeout=30)
+        conn.execute('''CREATE TABLE IF NOT EXISTS folder_checks (
+            job_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, finished_at TEXT,
+            verdict TEXT, options_json TEXT NOT NULL, rows_json TEXT NOT NULL,
+            remap_json TEXT NOT NULL)''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS folder_file_results (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL,
+            row_number INTEGER NOT NULL, file_name TEXT, actual_seconds REAL,
+            expected_seconds REAL, status TEXT NOT NULL, headline TEXT,
+            models_json TEXT NOT NULL, transcript_text TEXT)''')
+        return conn
+
+    def save(self, job: dict):
+        with self._connect() as db:
+            db.execute(
+                '''INSERT OR REPLACE INTO folder_checks
+                   (job_id, created_at, finished_at, verdict, options_json, rows_json, remap_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)''',
+                (job['id'], job.get('started_at') or '', job.get('finished_at') or '',
+                 job.get('verdict') or '', json.dumps(job.get('options') or {}, ensure_ascii=False),
+                 json.dumps(job.get('rows') or [], ensure_ascii=False),
+                 json.dumps(job.get('remap_suggestions') or [], ensure_ascii=False)),
+            )
+            db.execute('DELETE FROM folder_file_results WHERE job_id = ?', (job['id'],))
+            for row in job.get('rows') or []:
+                db.execute(
+                    '''INSERT INTO folder_file_results
+                       (job_id, row_number, file_name, actual_seconds, expected_seconds,
+                        status, headline, models_json, transcript_text)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+                    (job['id'], row['number'], row.get('file') or '',
+                     row.get('actual_seconds'), row.get('expected_seconds'),
+                     row.get('status') or 'pending', row.get('headline') or '',
+                     json.dumps(row.get('models') or {}, ensure_ascii=False),
+                     ((row.get('transcription') or {}).get('text') or '')),
+                )
+
+
 def clock(seconds: float) -> str:
     seconds = max(0, int(seconds))
     return f'{seconds // 60:02d}:{seconds % 60:02d}'
@@ -138,7 +206,8 @@ def pick_evenly(items: list, count: int) -> list:
 
 def new_row(**fields) -> dict:
     return {'status': 'pending', 'state': 'queued', 'progress': 0.0, 'stage': '', 'headline': '',
-            'reasons': [], 'details': [], 'models': {}, 'thumbnails': [], 'agreement': None, **fields}
+            'reasons': [], 'details': [], 'models': {}, 'thumbnails': [], 'agreement': None,
+            'suggested_match': None, **fields}
 
 
 def conclude(row, short, expected):
@@ -175,6 +244,7 @@ def conclude(row, short, expected):
 def register_folder_routes(app, settings):
     jobs = {}
     root = ROOT / 'runtime' / 'folder-checks'
+    store = FolderCheckStore(root / 'checks.sqlite3')
 
     def get(job_id, request):
         job = jobs.get(job_id)
@@ -225,7 +295,8 @@ def register_folder_routes(app, settings):
         job = {'id': job_id, 'owner': request.state.principal, 'status': 'uploading',
                'phase': 'Загрузка справки', 'options': options.model_dump(), 'rows': [],
                'files': {}, 'extras': [], 'completed': 0, 'total': 0, 'error': '', 'warnings': [],
-               'progress': {}, 'events': [], 'summary': {}, 'started_at': None, 'finished_at': None}
+               'progress': {}, 'events': [], 'summary': {}, 'remap_suggestions': [],
+               'started_at': None, 'finished_at': None}
         jobs[job_id] = job
         update(job, 'Ожидаем загрузку справки', stage='upload', event=True)
         return snapshot(job)
@@ -450,6 +521,7 @@ def register_folder_routes(app, settings):
                     finish_row(row)
 
                 await asyncio.gather(*(process(r) for r in job['rows']))
+                await cross_match_files(job, sber)
             statuses = [r['status'] for r in job['rows']]
             job['summary'] = {c: statuses.count(c) for c in ('green', 'yellow', 'red')}
             job['verdict'] = 'red' if 'red' in statuses else 'yellow' if ('yellow' in statuses or job['extras'] or job['warnings']) else 'green'
@@ -467,6 +539,71 @@ def register_folder_routes(app, settings):
             job['finished_at'] = datetime.now(timezone.utc).isoformat(timespec='seconds')
             (root / job_id).mkdir(parents=True, exist_ok=True)
             (root / job_id / 'result.json').write_text(json.dumps(snapshot(job), ensure_ascii=False, indent=2), encoding='utf-8')
+            try:
+                await asyncio.to_thread(store.save, snapshot(job))
+            except Exception:
+                logger.exception('folder.sqlite_save_failed', extra={'fields': {'job_id': job_id}})
+
+    async def cross_match_files(job, sber):
+        rows = job.get('rows') or []
+        analyzed = [r for r in rows if r.get('file') and r.get('models')]
+        has_issues = any(r.get('status') in ('red', 'yellow') for r in rows)
+        if len(rows) < 2 or not analyzed or not has_issues:
+            return
+        update(job, 'Сопоставляем темы и хронометражи между всеми файлами', stage='semantic', event=True)
+        payload = {
+            'target_rows': [{'number': r['number'], 'theme': r.get('theme') or '',
+                             'expected_seconds': r.get('expected_seconds'), 'duration': r.get('duration_raw') or ''}
+                            for r in rows],
+            'analyzed_files': [{
+                'current_number': r['number'],
+                'file': r['file'],
+                'actual_seconds': round(r['actual_seconds'], 1) if r.get('actual_seconds') is not None else None,
+                'summaries': {m: {'status': a.get('status'), 'reason': a.get('reason', ''),
+                                  'evidence': (a.get('evidence') or [])[:3]} for m, a in (r.get('models') or {}).items()},
+                'transcript_excerpt': ((r.get('transcription') or {}).get('text') or '')[:500],
+            } for r in analyzed],
+        }
+        text = json.dumps(payload, ensure_ascii=False)
+        model_choice = 'yandex' if job['options'].get('models') in ('yandex', 'both') else 'sber'
+        try:
+            if model_choice == 'yandex':
+                result = await app.state.video_jobs.provider.response(
+                    settings.vision_model, REMAP_INSTRUCTION, [{'type': 'input_text', 'text': text}],
+                    RemapSummary, CallBudget(settings.max_provider_calls), stage='folder_remap',
+                    max_output_tokens=1536, reasoning_effort=settings.vision_reasoning_effort, api=settings.vision_api)
+            else:
+                async def ask():
+                    resp = await sber.client.post(
+                        'https://api.giga.chat/v1/chat/completions',
+                        headers={'Authorization': 'Bearer ' + await sber.token()},
+                        json={'model': 'GigaChat-2-Pro', 'messages': [{'role': 'system', 'content': REMAP_INSTRUCTION},
+                            {'role': 'user', 'content': text}], 'temperature': 0.1, 'max_tokens': 1536},
+                        timeout=settings.provider_timeout_seconds)
+                    resp.raise_for_status()
+                    return resp
+                resp = await sber_call(ask)
+                result = parse_model_json(resp.json()['choices'][0]['message']['content'], RemapSummary)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception('folder.remap_failed', extra={'fields': {'job_id': job['id']}})
+            return
+
+        by_num = {r['number']: r for r in rows}
+        suggestions = []
+        for item in getattr(result, 'suggestions', []) or []:
+            if item.suggested_number not in by_num or item.suggested_number == item.current_number:
+                continue
+            target_row = by_num[item.suggested_number]
+            entry = {**item.model_dump(), 'suggested_theme': target_row.get('theme') or ''}
+            suggestions.append(entry)
+            if item.current_number in by_num and by_num[item.current_number].get('file') == item.file:
+                by_num[item.current_number]['suggested_match'] = entry
+        job['remap_suggestions'] = suggestions
+        if suggestions:
+            hints = ', '.join(f'{s["file"]} → №{s["suggested_number"]}' for s in suggestions)
+            update(job, f'Найдены возможные перепутанные файлы: {hints}', stage='semantic', event=True)
 
     async def check_one(job, row, path, sber, model_slots):
         opts = job['options']

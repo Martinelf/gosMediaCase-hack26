@@ -1,45 +1,47 @@
 /* ───────────── Проверка сюжетов: интерфейс ───────────── */
 :root {
-  --bg: #f4f6fa;
-  --surface: #ffffff;
-  --surface-2: #f7f9fc;
-  --line: #dfe5ee;
-  --ink: #16202e;
-  --muted: #667389;
-  --brand: #2456d6;
-  --brand-ink: #ffffff;
-  --brand-soft: #e8eefc;
-  --green: #1f8a3b;
-  --green-soft: #e3f4e7;
-  --yellow: #b27100;
-  --yellow-soft: #fff2d1;
-  --red: #c4291d;
-  --red-soft: #fde6e3;
-  --shadow: 0 1px 2px rgba(18, 32, 56, .06), 0 6px 20px rgba(18, 32, 56, .05);
+  --bg: #F6EEE3;
+  --surface: #FFFBF6;
+  --surface-2: #EBDCCD;
+  --line: #DECBB9;
+  --ink: #382925;
+  --muted: #6F5C55;
+  --brand: #9E382C;
+  --brand-ink: #FFFBF6;
+  --brand-soft: #F3E2D4;
+  --accent: #DD7947;
+  --green: #2B6E3F;
+  --green-soft: #E1EFE2;
+  --yellow: #9E5918;
+  --yellow-soft: #FCEAD2;
+  --red: #9E382C;
+  --red-soft: #F8DFDB;
+  --shadow: 0 1px 2px rgba(56, 41, 37, .06), 0 6px 20px rgba(56, 41, 37, .06);
   --radius: 14px;
-  --focus: 0 0 0 3px rgba(36, 86, 214, .35);
+  --focus: 0 0 0 3px rgba(158, 56, 44, .32);
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f141c;
-    --surface: #171e29;
-    --surface-2: #1c2431;
-    --line: #2a3445;
-    --ink: #e8edf5;
-    --muted: #93a1b8;
-    --brand: #6b93ff;
-    --brand-ink: #0b1220;
-    --brand-soft: #1f2c4d;
-    --green: #4cc46a;
-    --green-soft: #17301f;
-    --yellow: #f0b43c;
-    --yellow-soft: #33280f;
-    --red: #ff7a6b;
-    --red-soft: #3a1a17;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
-    --focus: 0 0 0 3px rgba(107, 147, 255, .5);
+    --bg: #1B1311;
+    --surface: #251B18;
+    --surface-2: #31231F;
+    --line: #47342E;
+    --ink: #F6EEE3;
+    --muted: #C2AFA4;
+    --brand: #DD7947;
+    --brand-ink: #1B1311;
+    --brand-soft: #3D2720;
+    --accent: #E68E62;
+    --green: #5EC27A;
+    --green-soft: #1B3322;
+    --yellow: #F0B45A;
+    --yellow-soft: #3B2B14;
+    --red: #EB7063;
+    --red-soft: #3D1F1C;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .45), 0 8px 24px rgba(0, 0, 0, .35);
+    --focus: 0 0 0 3px rgba(221, 121, 71, .45);
   }
 }
 
@@ -156,7 +158,7 @@ input[type="password"] { width: 100%; padding: 9px 11px; border: 1px solid var(-
 
 /* ───────────── Пустое состояние ───────────── */
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 70px 24px; background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius); }
-.empty-art { display: flex; flex-direction: column; gap: 9px; padding: 14px; border-radius: 18px; background: #1c2431; margin-bottom: 22px; }
+.empty-art { display: flex; flex-direction: column; gap: 9px; padding: 14px; border-radius: 18px; background: #382925; margin-bottom: 22px; }
 .light { width: 26px; height: 26px; border-radius: 50%; opacity: .95; }
 .light-green { background: #3fcf62; } .light-yellow { background: #f5c030; } .light-red { background: #ff5a49; }
 .empty h2 { font-size: 22px; letter-spacing: -.3px; }
@@ -175,8 +177,8 @@ input[type="password"] { width: 100%; padding: 9px 11px; border: 1px solid var(-
 .run-percent small { font-size: 20px; color: var(--muted); margin-left: 2px; letter-spacing: 0; }
 .bar { height: 12px; margin-top: 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; --p: 0%; }
 .bar-fill { display: block; height: 100%; width: var(--p); border-radius: 999px; transition: width .5s ease;
-  background: linear-gradient(90deg, var(--brand), color-mix(in srgb, var(--brand) 60%, #7ee7ff)); }
-.bar.is-active .bar-fill { background-size: 28px 28px; background-image: linear-gradient(135deg, rgba(255,255,255,.28) 25%, transparent 25%, transparent 50%, rgba(255,255,255,.28) 50%, rgba(255,255,255,.28) 75%, transparent 75%), linear-gradient(90deg, var(--brand), color-mix(in srgb, var(--brand) 60%, #7ee7ff)); animation: stripes 1s linear infinite; }
+  background: linear-gradient(90deg, var(--brand), var(--accent, #DD7947)); }
+.bar.is-active .bar-fill { background-size: 28px 28px; background-image: linear-gradient(135deg, rgba(255,255,255,.28) 25%, transparent 25%, transparent 50%, rgba(255,255,255,.28) 50%, rgba(255,255,255,.28) 75%, transparent 75%), linear-gradient(90deg, var(--brand), var(--accent, #DD7947)); animation: stripes 1s linear infinite; }
 .bar.is-indeterminate .bar-fill { width: 35%; animation: slide 1.3s ease-in-out infinite; }
 @keyframes stripes { to { background-position: 28px 0; } }
 @keyframes slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
@@ -186,9 +188,9 @@ input[type="password"] { width: 100%; padding: 9px 11px; border: 1px solid var(-
 .run-stats dd { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .log { margin-top: 16px; font-size: 13px; }
 .log summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
-.log-list { max-height: 220px; overflow: auto; margin-top: 8px; padding: 10px 12px; background: #0f1520; color: #c8d4e8; border-radius: 10px; font: 12px/1.7 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.log-list { max-height: 220px; overflow: auto; margin-top: 8px; padding: 10px 12px; background: #2B1F1C; color: #EBDCCD; border-radius: 10px; font: 12px/1.7 ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .log-list li { white-space: pre-wrap; overflow-wrap: anywhere; }
-.log-list time { color: #7f90ab; margin-right: 8px; }
+.log-list time { color: #DD7947; margin-right: 8px; }
 .log-list li.is-new { color: #fff; }
 
 /* ───────────── Заключение ───────────── */
@@ -328,3 +330,8 @@ input[type="password"] { width: 100%; padding: 9px 11px; border: 1px solid var(-
 .run.is-done .bar, .run.is-done .run-stats { display: none; }
 .run.is-done { padding: 16px 24px; }
 .run.is-done .run-percent { font-size: 28px; }
+.remap-banner { margin: 12px 0; padding: 14px 16px; border-radius: 12px; background: var(--brand-soft); border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line)); color: var(--ink); }
+.remap-banner strong { display: block; font-size: 14.5px; color: var(--brand); margin-bottom: 6px; }
+.remap-banner ul { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; }
+.remap-note { padding: 10px 12px; border-radius: 10px; background: var(--brand-soft); border-left: 4px solid var(--brand); font-size: 13.5px; }
+.remap-note strong { color: var(--brand); }

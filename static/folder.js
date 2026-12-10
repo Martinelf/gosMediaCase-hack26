@@ -242,6 +242,22 @@
     for (const [key, name] of [['green', '--g'], ['yellow', '--y'], ['red', '--r']]) meter.style.setProperty(name, `${(counts[key] / total) * 100}%`);
 
     $('folder-warnings').replaceChildren(...(job.warnings || []).map(text => el('p', { text })));
+    const remapBox = $('folder-remap');
+    const remaps = job.remap_suggestions || [];
+    remapBox.hidden = !remaps.length;
+    if (remaps.length) {
+      remapBox.replaceChildren(
+        el('strong', { text: 'Подсказка: похоже, файлы в папке перепутаны по номерам' }),
+        el('ul', {}, remaps.map(item => el('li', {},
+          el('b', { text: `${item.file} (сейчас №${item.current_number})` }),
+          ` → подходит к `,
+          el('b', { text: `№${item.suggested_number}` }),
+          item.actual_topic ? ` · тема файла: «${item.actual_topic}»` : '',
+          item.reason ? ` — ${item.reason}` : ''))),
+      );
+    } else {
+      remapBox.replaceChildren();
+    }
     $('folder-extras').replaceChildren(...(job.extras?.length
       ? [el('p', { class: 'notice notice-warn', text: `Файлы без строки в справке (не проверялись): ${job.extras.join(', ')}` })] : []));
 
@@ -362,6 +378,13 @@
       el('div', { class: 'fact' }, el('dt', { text: 'Хронометраж в справке' }), el('dd', { text: row.duration_raw || '—' })));
     const duration = durationBlock(row);
     body.append(el('div', { class: 'section' }, el('h3', { text: 'Сюжет' }), facts, duration));
+    if (row.suggested_match) {
+      const hint = row.suggested_match;
+      body.append(el('div', { class: 'remap-note' },
+        el('strong', { text: `↪ Подсказка по перестановке: ${hint.file} подходит к сюжету №${hint.suggested_number}` }),
+        hint.suggested_theme ? ` («${hint.suggested_theme}»)` : '',
+        hint.reason ? ` — ${hint.reason}` : ''));
+    }
 
     const models = Object.entries(row.models || {});
     if (models.length) {
@@ -416,6 +439,7 @@
       tags.push(el('span', { class: `tag tag-${decision.tone}`, title: `${MODEL_NAMES[model]}: ${decision.label}`, text: `${model === 'yandex' ? 'Алиса' : 'GigaChat'} ${decision.glyph}` }));
     }
     if (row.agreement === 'disagree') tags.push(el('span', { class: 'tag tag-yellow', text: '⚖ мнения расходятся' }));
+    if (row.suggested_match) tags.push(el('span', { class: 'tag tag-yellow', text: `↪ к №${row.suggested_match.suggested_number}` }));
 
     const summary = el('summary', { class: 'story-summary' },
       el('span', { class: 'status-icon', 'aria-hidden': 'true', text: info.glyph }),

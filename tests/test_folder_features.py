@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 import app.folder_checks as fc
-from app.folder_checks import Decision, conclude, make_thumbnail, pick_evenly
+from app.folder_checks import Decision, RemapSuggestion, RemapSummary, conclude, make_thumbnail, pick_evenly
 from app.images import PreparedImage
 from app.main import create_app
 from app.video_media import Frame, Interval, VideoInfo
@@ -229,3 +229,34 @@ def test_thumbnail_helpers():
     assert pick_evenly(list(range(3)), 6) == [0, 1, 2]
     picked = pick_evenly(list(range(100)), 6)
     assert len(picked) == 6 and picked[0] == 0 and picked[-1] == 99
+
+
+def test_cross_match_detects_swapped_files_and_persists_to_sqlite(env, tmp_path):
+    class SwappedProvider:
+        async def describe_video(self, frames, start, end, budget):
+            return ClipDescription(description='Описание фрагмента.')
+
+        async def response(self, model, instructions, content, schema, budget, **kwargs):
+            if schema is RemapSummary:
+                return RemapSummary(suggestions=[
+                    RemapSuggestion(file='01.mp4', current_number=1, suggested_number=2,
+                                    actual_topic='Неделя космоса', reason='Тема и хронометраж 167с совпадают со строкой 2.'),
+                    RemapSuggestion(file='02.mp4', current_number=2, suggested_number=1,
+                                    actual_topic='Туризм в Сибири', reason='Тема и хронометраж 184с совпадают со строкой 1.'),
+                ])
+            return Decision(status='mismatch', reason='Тема не соответствует строке.', evidence=['[00:10] другой сюжет'])
+
+    env['provider'] = SwappedProvider()
+    state = asyncio.run(run_check(env))
+    assert len(state['remap_suggestions']) == 2
+    assert state['rows'][0]['suggested_match']['suggested_number'] == 2
+    assert state['rows'][1]['suggested_match']['suggested_number'] == 1
+
+    import sqlite3
+    db = fc.ROOT / 'runtime' / 'folder-checks' / 'checks.sqlite3'
+    assert db.exists()
+    with sqlite3.connect(db) as conn:
+        row = conn.execute('SELECT verdict, remap_json FROM folder_checks WHERE job_id = ?', (state['id'],)).fetchone()
+        assert row is not None and row[0] == 'red' and '01.mp4' in row[1]
+        files = conn.execute('SELECT COUNT(*) FROM folder_file_results WHERE job_id = ?', (state['id'],)).fetchone()[0]
+        assert files == 2
