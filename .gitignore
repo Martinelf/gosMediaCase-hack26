@@ -28,3 +28,6 @@ runtime/
 *.safetensors
 *.pem
 *.key
+
+/Конкурс/
+/legacy/

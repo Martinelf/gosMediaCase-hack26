@@ -1,34 +1,22 @@
-import asyncio
-
-import httpx
+from fastapi.testclient import TestClient
 
 from app.main import create_app
 
 
-def test_new_app_serves_video_page_and_only_video_api(settings, provider):
-    async def run():
-        app = create_app(settings, provider)
-        async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
-                page = await client.get('/video')
-                assert page.status_code == 200
-                assert 'Проверка сюжетов' in page.text and 'folder.js' in page.text and 'ФотоПоиск' not in page.text
-                paths = (await client.get('/openapi.json')).json()['paths']
-                assert '/api/videos' in paths and '/api/folder-checks' in paths and '/api/analyze' not in paths
-                assert (await client.get('/api/analyze')).status_code == 404
-                assert (await client.get('/health/live')).status_code == 200
-                assert (await client.get('/health/ready')).status_code == 200
-                assert (await client.get('/static/folder.js')).status_code == 200
-    asyncio.run(run())
+def test_only_video_page(settings):
+    with TestClient(create_app(settings)) as client:
+        home = client.get('/')
+        assert home.url.path == '/video'
+        assert 'Проверка сюжетов' in home.text
+        for asset in ('folder.css', 'folder.js'):
+            assert client.get('/static/' + asset).status_code == 200
+        for path in ('/static/batch.html', '/docs', '/redoc', '/api/batches', '/api/videos'):
+            assert client.get(path).status_code == 404
 
 
-def test_new_video_api_preserves_access_token_gate(settings, provider):
-    settings.service_token = 'test-access-token'
-    async def run():
-        app = create_app(settings, provider)
-        async with app.router.lifespan_context(app):
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
-                assert (await client.get('/api/config')).status_code == 401
-                response = await client.get('/api/config', headers={'Authorization': 'Bearer test-access-token'})
-                assert response.status_code == 200
-    asyncio.run(run())
+def test_gate(settings):
+    settings.service_token = 'test-secret'
+    with TestClient(create_app(settings)) as client:
+        assert client.post('/api/folder-checks', json={}).status_code == 401
+        auth = {'Authorization': 'Bearer test-secret'}
+        assert client.post('/api/folder-checks', json={}, headers=auth).status_code == 201

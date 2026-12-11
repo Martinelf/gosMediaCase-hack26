@@ -22,7 +22,7 @@
   const MODEL_NAMES = { yandex: 'Алиса (Яндекс)', sber: 'GigaChat Pro' };
   const SERVICE_STATE = { ok: 'готов', warn: 'загрузка', error: 'недоступен', off: 'выключен', unknown: '—' };
   const STAGE_NAMES = {
-    upload: 'Подготовка', ocr: 'Таблица сюжетов', files: 'Проверка файлов', file: 'Запуск проверки',
+    upload: 'Подготовка', schedule: 'Таблица сюжетов', files: 'Проверка файлов', file: 'Запуск проверки',
     frames: 'Извлечение кадров', asr: 'Распознавание речи', vision: 'Анализ кадров',
     semantic: 'Сверка темы', done: 'Готово', error: 'Остановлено',
   };
@@ -539,12 +539,12 @@
     state.timer = setInterval(refreshClock, 500);
     try {
       setProgress(null, 'Подготовка', 'Создаём задачу…', 'upload');
-      const options = { media: option('media'), models: option('models'), skip_pdf: true };
+      const options = { media: option('media'), models: option('models') };
       const created = await (await call('/api/folder-checks', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(options),
       })).json();
       state.jobId = created.id;
-      logEvent('Чтение PDF пропущено: используем заданные сюжеты');
+      logEvent('Используем заданные темы и хронометраж сюжетов №1 и №2');
       let job = await (await call(`${api()}/prepare`, { method: 'POST' })).json();
       state.job = job;
 

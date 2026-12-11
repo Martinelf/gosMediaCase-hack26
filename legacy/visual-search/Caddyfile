@@ -1,7 +1,0 @@
-{$SERVICE_DOMAIN:localhost} {
-    request_body {
-        max_size 1100MB
-    }
-    reverse_proxy visual-search:8091
-    header Strict-Transport-Security "max-age=31536000"
-}

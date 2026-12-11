@@ -1,8 +1,0 @@
-.env
-.venv
-.cache
-storage
-__pycache__
-tests
-evaluation
-vendor

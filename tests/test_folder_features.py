@@ -253,7 +253,7 @@ def test_cross_match_detects_swapped_files_and_persists_to_sqlite(env, tmp_path)
     assert state['rows'][1]['suggested_match']['suggested_number'] == 1
 
     import sqlite3
-    db = fc.ROOT / 'runtime' / 'folder-checks' / 'checks.sqlite3'
+    db = tmp_path / 'runtime' / 'folder-checks' / 'checks.sqlite3'
     assert db.exists()
     with sqlite3.connect(db) as conn:
         row = conn.execute('SELECT verdict, remap_json FROM folder_checks WHERE job_id = ?', (state['id'],)).fetchone()

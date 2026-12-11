@@ -1,24 +1,13 @@
-"""GigaChat Vision comparison calls and a local, persistent result table."""
+"""GigaChat Vision calls for video checks."""
 import asyncio
-import sqlite3
 import time
 import uuid
-from datetime import datetime, timezone
-from pathlib import Path
 
 import httpx
 
-from .config import ROOT, Settings
+from .config import Settings
 from .images import PreparedImage
 from .prompts import DESCRIBE_VIDEO
-
-MODELS = [
-    ('GigaChat-3-Ultra', 'GigaChat Ultra', False),
-    ('GigaChat-2-Max', 'GigaChat Max', True),
-    ('GigaChat-2-Pro', 'GigaChat Pro', True),
-    ('GigaChat-2', 'GigaChat Lite', False),
-]
-
 
 class SberVisionClient:
     def __init__(self, settings: Settings, client: httpx.AsyncClient):
@@ -112,46 +101,3 @@ class SberVisionClient:
                 'input_tokens': usage.get('prompt_tokens'),
                 'output_tokens': usage.get('completion_tokens'),
                 'status': 'success', 'error': ''}
-
-
-class ComparisonStore:
-    def __init__(self, path: Path | None = None):
-        self.path = path or ROOT / 'runtime' / 'model-comparisons.sqlite3'
-
-    def _connect(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.path, timeout=30)
-        connection.row_factory = sqlite3.Row
-        connection.execute('''CREATE TABLE IF NOT EXISTS model_comparison_results (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, comparison_id TEXT NOT NULL,
-            owner TEXT NOT NULL, created_at TEXT NOT NULL, video_name TEXT NOT NULL,
-            interval_index INTEGER NOT NULL, start_seconds REAL NOT NULL, end_seconds REAL NOT NULL,
-            frame_times TEXT NOT NULL, model_id TEXT NOT NULL, model_name TEXT NOT NULL,
-            status TEXT NOT NULL, duration_ms INTEGER, input_tokens INTEGER, output_tokens INTEGER,
-            response TEXT NOT NULL, error TEXT NOT NULL)''')
-        connection.execute('CREATE INDEX IF NOT EXISTS idx_comparison_owner ON model_comparison_results(owner, id DESC)')
-        return connection
-
-    def save(self, owner: str, video_name: str, rows: list[dict]):
-        with self._connect() as db:
-            db.executemany('''INSERT INTO model_comparison_results
-                (comparison_id, owner, created_at, video_name, interval_index, start_seconds,
-                 end_seconds, frame_times, model_id, model_name, status, duration_ms,
-                 input_tokens, output_tokens, response, error)
-                VALUES (:comparison_id, :owner, :created_at, :video_name, :interval_index,
-                 :start_seconds, :end_seconds, :frame_times, :model_id, :model_name, :status,
-                 :duration_ms, :input_tokens, :output_tokens, :response, :error)''', rows)
-
-    def latest(self, owner: str):
-        with self._connect() as db:
-            latest = db.execute('SELECT comparison_id FROM model_comparison_results '
-                                'WHERE owner=? ORDER BY id DESC LIMIT 1', (owner,)).fetchone()
-            if not latest:
-                return []
-            return [dict(row) for row in db.execute(
-                'SELECT * FROM model_comparison_results WHERE owner=? AND comparison_id=? '
-                'ORDER BY interval_index, id', (owner, latest['comparison_id']))]
-
-
-def now_utc():
-    return datetime.now(timezone.utc).isoformat(timespec='seconds')

@@ -38,8 +38,10 @@ class RequestGate:
             raise
         finally:
             path = scope.get('path', '')
-            known_paths = {'/api/config', '/health/live', '/health/ready', '/', '/docs', '/openapi.json'}
-            route = path if path in known_paths else ('/api/videos/{job_id}' if path.startswith('/api/videos/') else '/api/model-comparisons' if path.startswith('/api/model-comparisons') else '/api/videos' if path == '/api/videos' else '/static/*' if path.startswith('/static/') else '[unmatched]')
+            known_paths = {'/video', '/health/live', '/health/ready', '/', '/api/folder-checks'}
+            route = path if path in known_paths else (
+                '/api/folder-checks/*' if path.startswith('/api/folder-checks/') else
+                '/static/*' if path.startswith('/static/') else '[unmatched]')
             logger.info('request.completed', extra={'fields': {
                 'method': scope.get('method', ''), 'route': route, 'http_status': status,
                 'duration_ms': int((time.monotonic() - started) * 1000)}})
@@ -75,7 +77,8 @@ class RequestGate:
                 return await self.error(scope, receive, send, 429, 'rate_limit',
                                         'Слишком много запросов. Повторите через минуту.', request_id)
             bucket.append(now)
-            is_video = scope.get('method') == 'POST' and (scope['path'] in {'/api/videos', '/api/model-comparisons'} or (scope['path'].startswith(('/api/batches/', '/api/folder-checks/')) and scope['path'].endswith('/files')))
+            is_video = (scope.get('method') == 'POST' and scope['path'].startswith('/api/folder-checks/')
+                        and scope['path'].endswith('/files'))
             limit = self.settings.video_max_upload_mb * 1024 * 1024 + 65536
             try:
                 length = int(headers.get(b'content-length', b'0'))

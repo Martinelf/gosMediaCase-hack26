@@ -1,3 +1,0 @@
--r requirements.txt
-# Install matching torch/torchaudio builds for your CPU/CUDA environment first.
-gigaam @ git+https://github.com/salute-developers/GigaAM.git

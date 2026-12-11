@@ -1,1 +1,0 @@
-"""Structured checking components."""

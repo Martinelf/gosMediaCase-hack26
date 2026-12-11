@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     yandex_ai_endpoint: str = 'https://ai.api.cloud.yandex.net'
     service_token: SecretStr = SecretStr('')
     log_file: Path = ROOT / 'runtime/logs/service.log'
-    batch_runtime: Path = ROOT / 'runtime'
+    runtime_dir: Path = ROOT / 'runtime'
     log_level: Literal['DEBUG', 'INFO', 'WARNING', 'ERROR'] = 'DEBUG'
     log_max_bytes: int = Field(100_000_000, ge=1024, le=1_000_000_000)
     log_backup_count: int = Field(10, ge=1, le=100)
@@ -42,10 +42,6 @@ class Settings(BaseSettings):
     video_frames_per_segment: int = Field(8, ge=2, le=16)
     video_frame_edge: int = Field(1024, ge=256, le=2048)
     video_scene_threshold: float = Field(12, gt=0, le=100)
-    video_parallelism: int = Field(3, ge=1, le=16)
-    video_max_concurrency: int = Field(2, ge=1, le=32)
-    video_max_jobs: int = Field(256, ge=1, le=10000)
-    video_job_ttl_seconds: int = Field(3600, ge=60, le=86400)
     video_media_timeout_seconds: float = Field(3600, gt=0, le=86400)
     ffmpeg_path: str = 'ffmpeg'
     ffprobe_path: str = 'ffprobe'

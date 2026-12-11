@@ -68,22 +68,11 @@ def test_folder_checks_verdicts_modes_and_extras(settings, monkeypatch, tmp_path
         async def response(self, model, instructions, content, schema, budget, **kwargs):
             return Decision(status='match', reason='Тема сюжета подтверждена.')
 
-    monkeypatch.setattr(folder_checks, 'process_document', lambda *args, **kwargs: {
-        'status': 'success',
-        'pages': [{'page': 1, 'text': 'Общее количество телевизионных сюжетов 3'}],
-        'extraction': {
-            'requires_review': False,
-            'warnings': [],
-            'rows': [
-                {'row_number': 1, 'theme': 'Туризм в Сибири', 'duration_seconds': 60, 'duration_raw': '01:00',
-                 'main_air_date': '01.04.2026', 'main_air_time': '19:00', 'warnings': []},
-                {'row_number': 2, 'theme': 'Космос', 'duration_seconds': 60, 'duration_raw': '01:00',
-                 'main_air_date': '02.04.2026', 'main_air_time': '19:00', 'warnings': []},
-                {'row_number': 3, 'theme': 'Отсутствующий сюжет', 'duration_seconds': 60, 'duration_raw': '01:00',
-                 'main_air_date': '03.04.2026', 'main_air_time': '19:00', 'warnings': []},
-            ],
-        },
-    })
+    monkeypatch.setattr(folder_checks, 'PRESET_ROWS', [
+        dict(number=i, theme=theme, expected_seconds=60, duration_raw='01:00',
+             date='', time='', source_warnings=[])
+        for i, theme in enumerate(['Туризм в Сибири', 'Космос', 'Отсутствующий сюжет'], 1)
+    ])
 
     async def fake_prepare_video(path, directory, _settings):
         duration = 75.0 if path.name == '01.mp4' or '01' in str(path) else 40.0
@@ -114,11 +103,11 @@ def test_folder_checks_verdicts_modes_and_extras(settings, monkeypatch, tmp_path
         app = create_app(settings, FolderStubProvider())
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
-                created = await client.post('/api/folder-checks', json={'media': 'both', 'models': 'yandex', 'skip_pdf': False})
+                created = await client.post('/api/folder-checks', json={'media': 'both', 'models': 'yandex'})
                 assert created.status_code == 201
                 job_id = created.json()['id']
 
-                assert (await client.post(f'/api/folder-checks/{job_id}/files?name=scan.pdf', content=b'%PDF')).status_code == 200
+                assert (await client.post(f'/api/folder-checks/{job_id}/files?name=scan.pdf', content=b'%PDF')).status_code == 422
                 prep = await client.post(f'/api/folder-checks/{job_id}/prepare')
                 assert prep.status_code == 200
                 assert len(prep.json()['rows']) == 3
@@ -149,7 +138,7 @@ def test_folder_checks_verdicts_modes_and_extras(settings, monkeypatch, tmp_path
     asyncio.run(run())
 
 
-def test_folder_checks_skip_pdf_uses_preset_rows(settings):
+def test_folder_checks_uses_preset_rows(settings):
     async def run():
         app = create_app(settings)
         async with app.router.lifespan_context(app):

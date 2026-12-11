@@ -9,10 +9,8 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.main import create_app
 from app.transcription import TranscriptionError, build_transcript, transcribe_video
 from app.video_media import VideoInfo, timecode
-from app.video_models import ClipDescription
 
 
 INFO = VideoInfo(6.0, 160, 90, 0, has_audio=True, audio_offset=0.5)
@@ -138,61 +136,3 @@ def test_transcribe_video_reports_unreachable_service_and_skips_without_audio(tm
     disabled = asyncio.run(transcribe_video(source, INFO, directory,
                                             settings_with().model_copy(update={'asr_enabled': False}), None))
     assert disabled.status == 'disabled'
-
-
-def test_video_job_produces_description_and_separate_transcript_files(settings, provider, tmp_path):
-    needs_ffmpeg()
-    clip = clip_with_audio(tmp_path / 'clip.mp4')
-    asr_calls = []
-    full_text = 'Повтор. Повтор.\n' * 6000 + 'КОНЕЦ ПОЛНОЙ РАСШИФРОВКИ'
-
-    async def describe(frames, start, end, budget):
-        budget.consume()
-        return ClipDescription(description='В кадре видна тестовая таблица и меняется цвет фона.')
-    provider.describe_video = describe
-
-    def asr(request):
-        asr_calls.append(request.url.path)
-        return httpx.Response(200, json={**PAYLOAD, 'text': full_text})
-
-    async def run():
-        async with httpx.AsyncClient(transport=httpx.MockTransport(asr)) as asr_client:
-            app = create_app(settings, provider, http=asr_client)
-            async with app.router.lifespan_context(app):
-                transport = httpx.ASGITransport(app=app, client=('127.0.0.1', 5000))
-                async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
-                    upload = await client.post('/api/videos', content=clip.read_bytes(),
-                                               headers={'Content-Type': 'video/mp4'})
-                    assert upload.status_code == 202, upload.text
-                    job = app.state.video_jobs.jobs[upload.json()['job_id']]
-                    await job.task
-                    status = (await client.get('/api/videos/' + job.id)).json()
-                    responses = {key: await client.get(url) for key, url in status['result']['files'].items()}
-                    bad_format = await client.get(f'/api/videos/{job.id}/transcript?format=pdf')
-                    unknown = await client.get('/api/videos/unknown/transcript')
-                    return job.id, status, responses, bad_format, unknown
-
-    async def scenario():
-        job_id, status, responses, bad_format, unknown = await run()
-        assert status['status'] == 'completed', status
-        result = status['result']
-        assert result['transcription']['status'] == 'success'
-        assert result['transcription']['segments'][0]['text'] == 'Первый фрагмент'
-        assert any('отдельным файлом' in warning for warning in result['warnings'])
-        assert set(result['files']) == {'description_md', 'description_json', 'transcript_txt', 'transcript_json'}
-        bodies = {key: response.text for key, response in responses.items()}
-        assert bodies['description_md'].startswith('**00:00')
-        description_json = json.loads(bodies['description_json'])
-        assert 'transcription' not in description_json and description_json['segments']
-        assert result['transcription']['text'] == full_text
-        assert bodies['transcript_txt'] == full_text + '\n'
-        transcript_json = json.loads(bodies['transcript_json'])
-        assert transcript_json['status'] == 'success' and transcript_json['text'] == full_text
-        for key in ('description_md', 'transcript_txt', 'transcript_json'):
-            assert responses[key].headers['content-type'].startswith(('text/', 'application/json'))
-            assert 'attachment' in responses[key].headers['content-disposition']
-        assert bad_format.status_code == 422 and unknown.status_code == 404
-        assert job_id
-
-    asyncio.run(scenario())
-    assert asr_calls == ['/transcribe']

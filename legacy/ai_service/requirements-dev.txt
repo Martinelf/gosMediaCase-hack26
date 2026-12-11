@@ -1,5 +1,0 @@
--r requirements.txt
-pytest>=8,<10
-scikit-learn>=1.5,<2
-jiwer>=3,<5
-ruff>=0.9,<1

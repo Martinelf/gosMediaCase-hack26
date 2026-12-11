@@ -1,4 +1,4 @@
-"""Check numbered media against a broadcast certificate (or preset rows).
+"""Check numbered media against the preset broadcast schedule.
 
 Processing is parallel on three levels:
 * several files are checked at once (``FILE_CONCURRENCY``);
@@ -6,7 +6,6 @@ Processing is parallel on three levels:
 * the vision/semantic models (Alice, GigaChat Pro) and the frame intervals run together.
 """
 import asyncio
-from functools import partial
 import io
 import json
 import re
@@ -24,8 +23,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
 from .config import ROOT
-from .documents.service import process_document
-from .documents.sber_tls import prepare_ca
+from .sber_tls import prepare_ca
 from .logging_config import logger
 from .providers import CallBudget, parse_model_json
 from .reporting.folder_report import render_folder_pdf, render_folder_xlsx
@@ -45,7 +43,6 @@ DONE_STATUSES = ('completed', 'failed', 'cancelled')
 class Options(BaseModel):
     media: Literal['video', 'audio', 'both'] = 'both'
     models: Literal['yandex', 'sber', 'both'] = 'yandex'
-    skip_pdf: bool = True
 
 
 PRESET_ROWS = [
@@ -243,7 +240,14 @@ def conclude(row, short, expected):
 
 def register_folder_routes(app, settings):
     jobs = {}
-    root = ROOT / 'runtime' / 'folder-checks'
+    async def close_checks():
+        tasks = [job['task'] for job in jobs.values() if job.get('task') and not job['task'].done()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    app.state.close_checks = close_checks
+    root = settings.runtime_dir / 'folder-checks'
     store = FolderCheckStore(root / 'checks.sqlite3')
 
     def get(job_id, request):
@@ -334,6 +338,8 @@ def register_folder_routes(app, settings):
         name = Path(name.replace('\\', '/')).name
         if not name or len(name) > 255 or any(ord(c) < 32 for c in name):
             raise HTTPException(422, 'Некорректное имя файла.')
+        if not re.fullmatch(r'\d+\.(mp4|mov|webm|mkv)', name, re.I):
+            raise HTTPException(422, 'Нужно видео с номером в имени, например 01.mp4.')
         if name in job['files']:
             raise HTTPException(409, 'Повторяющееся имя файла.')
         target = root / job_id / (uuid.uuid4().hex + Path(name).suffix.lower())
@@ -356,65 +362,19 @@ def register_folder_routes(app, settings):
     @app.post('/api/folder-checks/{job_id}/prepare')
     async def prepare(job_id: str, request: Request):
         job = get(job_id, request)
-        if job['options'].get('skip_pdf', True):
-            job['warnings'] = ['Чтение PDF временно отключено: используются заданные описания для 01 и 02.']
-            job['rows'] = [new_row(**r) for r in PRESET_ROWS]
-            job['total'] = len(job['rows'])
-            job['status'] = 'uploading'
-            update(job, f'Загружен шаблон таблицы без PDF: {len(job["rows"])} сюжета', stage='ocr', current=1, total=1, event=True)
-            return snapshot(job)
-        pdfs = [(n, p) for n, p in job['files'].items() if n.lower().endswith('.pdf')]
-        if len(pdfs) != 1:
-            raise HTTPException(422, 'В папке нужна ровно одна эфирная справка PDF.')
-        name, path = pdfs[0]
-        job['status'] = 'preparing'
-        update(job, 'Распознаём таблицу справки', stage='ocr', event=True)
-        loop = asyncio.get_running_loop()
-
-        def page_progress(number, count, state):
-            if state == 'started':
-                message = f'Распознаём страницу справки {number} из {count}; анализ областей может занять несколько минут'
-                loop.call_soon_threadsafe(partial(update, job, message, stage='ocr', current=number - 1, total=count, event=True))
-            else:
-                message = f'Страница {number} из {count}: ' + ('распознана' if state == 'success' else 'ошибка OCR, проверяем резервный текст')
-                loop.call_soon_threadsafe(partial(update, job, message, stage='ocr', current=number, total=count, event=True))
-        try:
-            document = await asyncio.to_thread(process_document, path, document_id=job_id,
-                artifact_dir=root / job_id / 'documents', batch_id=job_id, table_document=True,
-                ocr_options={'auth_key': settings.sber_auth_key.get_secret_value(), 'scope': settings.sber_scope},
-                progress_callback=page_progress)
-            extraction = document['extraction']
-            rows = extraction.get('rows', [])
-            if not rows:
-                raise ValueError('Не удалось извлечь строки таблицы.')
-            numbers = [r.get('row_number') for r in rows]
-            if any(not isinstance(n, int) or n <= 0 for n in numbers) or len(set(numbers)) != len(numbers):
-                raise ValueError('Номера строк справки не удалось определить однозначно.')
-            job['warnings'] = list(extraction.get('warnings', []))
-            document_text = '\n'.join(p.get('text', '') for p in document.get('pages', []))
-            total_match = re.search(r'общее\s+количество\s+телевизионных\s+сюжетов[^\d]{0,100}(\d+)', document_text, re.I)
-            if total_match and int(total_match.group(1)) != len(rows):
-                job['warnings'].append(f'В справке указано {total_match.group(1)} сюжетов, распознано {len(rows)}. Сверьте таблицу вручную.')
-            if extraction.get('requires_review') or document.get('status') != 'success':
-                job['warnings'].append('Проверьте распознанную таблицу по оригиналу.')
-            job['rows'] = [new_row(number=r['row_number'], theme=r.get('theme'),
-                expected_seconds=r.get('duration_seconds'), duration_raw=r.get('duration_raw'),
-                date=r.get('main_air_date'), time=r.get('main_air_time'),
-                source_warnings=r.get('warnings', [])) for r in sorted(rows, key=lambda x: x['row_number'])]
-            job['status'] = 'uploading'
-            update(job, f'Справка обработана: найдено строк {len(rows)}', stage='ocr', event=True)
-            return snapshot(job)
-        except Exception as exc:
-            job['status'] = 'uploading'
-            update(job, 'Не удалось распознать справку', stage='ocr', event=True)
-            logger.exception('folder.certificate_failed')
-            raise HTTPException(422, str(exc) if isinstance(exc, ValueError) else 'Не удалось распознать справку; проверьте настройки OCR.') from exc
+        if job['status'] != 'uploading':
+            raise HTTPException(409, 'Загрузка уже завершена.')
+        job['rows'] = [new_row(**r) for r in PRESET_ROWS]
+        job['total'] = len(job['rows'])
+        update(job, 'Загружены темы и хронометраж сюжетов №1 и №2', stage='schedule',
+               current=1, total=1, event=True)
+        return snapshot(job)
 
     @app.post('/api/folder-checks/{job_id}/start', status_code=202)
     async def start(job_id: str, request: Request, extras: list[str] = []):
         job = get(job_id, request)
         if job['status'] != 'uploading' or not job['rows']:
-            raise HTTPException(409, 'Сначала загрузите и распознайте справку.')
+            raise HTTPException(409, 'Сначала подготовьте список сюжетов.')
         job['extras'] = [Path(x.replace('\\', '/')).name[:255] for x in extras][:1000]
         job['status'] = 'running'
         job['started_at'] = datetime.now(timezone.utc).isoformat(timespec='seconds')
@@ -568,7 +528,7 @@ def register_folder_routes(app, settings):
         model_choice = 'yandex' if job['options'].get('models') in ('yandex', 'both') else 'sber'
         try:
             if model_choice == 'yandex':
-                result = await app.state.video_jobs.provider.response(
+                result = await app.state.provider.response(
                     settings.vision_model, REMAP_INSTRUCTION, [{'type': 'input_text', 'text': text}],
                     RemapSummary, CallBudget(settings.max_provider_calls), stage='folder_remap',
                     max_output_tokens=1536, reasoning_effort=settings.vision_reasoning_effort, api=settings.vision_api)
@@ -712,7 +672,7 @@ def register_folder_routes(app, settings):
                         try:
                             items = []
                             if model == 'yandex':
-                                answer = await app.state.video_jobs.provider.describe_video(
+                                answer = await app.state.provider.describe_video(
                                     frames, interval.start, interval.end, CallBudget(settings.max_provider_calls))
                                 items.append({'start': interval.start, 'end': interval.end, 'text': answer.description})
                             else:
@@ -752,7 +712,7 @@ def register_folder_routes(app, settings):
                         text = json.dumps(payload, ensure_ascii=False)
                         async with slots:
                             if model == 'yandex':
-                                result = await app.state.video_jobs.provider.response(settings.vision_model, INSTRUCTION,
+                                result = await app.state.provider.response(settings.vision_model, INSTRUCTION,
                                     [{'type': 'input_text', 'text': text}], Decision, CallBudget(settings.max_provider_calls),
                                     stage='folder_semantic', max_output_tokens=2048,
                                     reasoning_effort=settings.vision_reasoning_effort, api=settings.vision_api)

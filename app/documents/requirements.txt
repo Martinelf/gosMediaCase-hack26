@@ -1,2 +1,0 @@
-# Optional dependencies for the PDF reader and page rasterization.
-PyMuPDF>=1.24,<2
