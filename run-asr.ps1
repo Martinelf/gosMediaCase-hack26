@@ -1,4 +1,4 @@
-param([string]$RuntimeRoot = 'D:\hackatons\hack_ai_2026\proj\runtime', [ValidateRange(1,65535)][int]$Port = 8001)
+param([string]$RuntimeRoot = (Join-Path $PSScriptRoot 'runtime'), [ValidateRange(1,65535)][int]$Port = 8001)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $pythonPath = Join-Path $RuntimeRoot 'asr-venv\Scripts\python.exe'
